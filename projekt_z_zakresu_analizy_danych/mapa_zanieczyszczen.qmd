@@ -1,0 +1,177 @@
+---
+title: "mapa_zanieczyszczen"
+format: html
+editor: visual
+---
+
+## Dane do wizualizacji
+
+```{r, echo=FALSE, include=FALSE, warning=FALSE, message=FALSE}
+
+library(readxl)
+library(tidyverse)
+library(shiny)
+library(leaflet)
+library(htmltools)
+
+podsumowanie <- read_excel("podsumowanie.xlsx")
+
+podsumowanie_wizu <- podsumowanie %>% 
+  filter(Wskaźnik != "O3") %>% 
+  filter(Wskaźnik != "CO")
+
+
+lata_all <- sort(unique(podsumowanie_wizu$Rok))
+
+miasta_kompletne <- podsumowanie_wizu %>%
+  distinct(Miasto, Rok) %>%
+  count(Miasto) %>%
+  filter(n == length(lata_all)) %>%
+  pull(Miasto)
+
+podsumowanie_unique <- podsumowanie_wizu %>%
+  filter(Miasto %in% miasta_kompletne)
+```
+
+## Shiny
+
+```{r, echo=FALSE, include=FALSE, warning=FALSE}
+
+WHO_NORMS <- list(PM2.5 = 5, PM10 = 15, NO2 = 10, SO2 = 4)
+
+przypisz_stan <- function(wskaźnik, średnia)
+{
+  norma <- WHO_NORMS[[wskaźnik]]
+  
+  if (średnia < norma)
+  {
+    return("Poniżej normy")
+  }
+  else if (średnia <= norma * 1.5)
+  {
+    return("W okolicy normy")
+  }
+  else
+  {
+    return("Znaczne przekroczenie")
+  }
+}
+
+df_czysty_bazowy <- podsumowanie_unique %>%
+ rowwise() %>%
+ mutate(Wskaźnik = toupper(as.character(Wskaźnik))) %>%
+ mutate(Stan = przypisz_stan(Wskaźnik, Średnia)) %>%
+ ungroup() %>%
+
+ mutate(
+  Rok = as.numeric(as.character(Rok)), 
+  N = as.numeric(N),
+  E = as.numeric(E),
+  Kolor = factor(Stan, levels = c("Stan: Poniżej normy", "Stan: W okolicy normy", "Stan: Znaczne przekroczenie")),
+     
+    Kolor_HEX = case_when(
+        Stan == "Poniżej normy" ~ "green",
+        Stan == "W okolicy normy" ~ "#fcba03",
+        Stan == "Znaczne przekroczenie" ~ "red",
+        TRUE ~ "gray"
+    )
+ ) %>%
+ drop_na(Rok, N, E, Stan) %>%
+  
+ mutate(
+  Popup_HTML = paste0(
+   "<b>", Miasto, " (", Rok, ")</b><br>",
+   "Wskaźnik: ", Wskaźnik, "<br>",
+   "Średnia roczna: ", round(Średnia, 1), " µg/m³<br>",
+   "Maks. stężenie: ", round(Maks, 1), " µg/m³<br>",
+   "Status WHO: <span style='color:", Kolor_HEX, ";'>", Stan, "</span>"
+  )
+ )
+
+kolory_domena_final <- c("red", "#fcba03", "green")
+etykiety_final <- c("Znaczne przekroczenie", "W okolicy normy", "Poniżej normy")
+
+
+min_rok_dane <- min(df_czysty_bazowy$Rok, na.rm = TRUE)
+max_rok_dane <- max(df_czysty_bazowy$Rok, na.rm = TRUE)
+
+ui <- fluidPage(
+   tags$head(
+    tags$style(HTML("
+      .slider-animate-container
+      {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        margin-top: 10px
+      }
+      .well
+      {
+        padding-bottom: 0
+      }
+    "))
+  ),
+  
+  titlePanel("Mapa Stężeń Zanieczyszczeń w Polsce (2010-2024) wg. średnich rocznych norm WHO dla największego zanieczyszczenia"),
+  
+  sidebarLayout(
+    sidebarPanel(
+      sliderInput(
+        inputId = "rok_wybrany",
+        label = "Wybierz Rok:",
+        min = min_rok_dane,
+        max = max_rok_dane,
+        value = min_rok_dane,
+        step = 1,
+        animate = animationOptions(interval = 1500),
+        sep = ""
+      )
+    ),
+    mainPanel(
+      leafletOutput("mapa_aqi", height = "85vh")
+    )
+  )
+)
+
+server <- function(input, output, session)
+{
+  
+  dane_filtrowane <- reactive({
+    req(input$rok_wybrany)
+    df_czysty_bazowy %>%
+      filter(Rok == input$rok_wybrany)
+  })
+  
+  output$mapa_aqi <- renderLeaflet({
+    
+    leaflet() %>%
+      addProviderTiles(providers$OpenStreetMap.Mapnik, group = "Podkład")%>%
+      setView(lng = 19.3, lat = 52.0, zoom = 6) %>%
+      addLegend(
+        "bottomright", 
+        colors = kolory_domena_final,
+        labels = etykiety_final,
+        title = "Status średniej rocznej (WHO)",
+        opacity = 1
+      )
+  })
+  
+  observe({
+    leafletProxy("mapa_aqi", data = dane_filtrowane()) %>%
+      clearMarkers() %>%
+      addCircleMarkers(
+        lng = ~E, 
+        lat = ~N,
+        radius = 5,
+        stroke = FALSE,
+        fillOpacity = 0.8,
+        color = ~Kolor_HEX, 
+        popup = ~Popup_HTML,
+        label = ~Stan,
+        layerId = ~Miasto
+      )
+  })
+}
+
+shinyApp(ui, server)
+```

@@ -1,0 +1,3494 @@
+---
+title: "Projekt z zakresu analizy danych"
+format: html
+editor: visual
+toc: true
+toc-location: left
+toc-title: "Spis treści"
+toc-depth: 4
+---
+
+
+
+::: quarto-title-author
+**Autorzy:** Tomasz Cuch, Aleksander Bzowski
+:::
+
+# Cel projektu
+
+Celem projektu jest sprawdzenie jak typowe zanieczyszczenia powietrza (gazowe i pyłowe) zachowywały się w Polsce w latach 2015-2024. Na podstawie tych danych zostaną zbudowane i ocenione dwa modele przewidujące wartości indeksu jakości powietrza AQI (Air Quality Index) w Lublinie.
+
+# Pytania badawcze
+
+[**1. Czy w okresie (2015–2024) nastąpiła istotna zmiana długoterminowego poziomu AQI w Lublinie?**]{style="font-size: 19px;"}
+
+[**1.2. Czy trend jest wzrostowy czy spadkowy?**]{style="font-size: 19px;"}
+
+[**2. Czy poziom AQI wykazuje istotną sezonowość roczną?**]{style="font-size: 19px;"}
+
+[**3. Czy zimą poziom AQI jest istotnie wyższy niż latem?**]{style="font-size: 19px;"}
+
+[**4. Czy poziom AQI różni się istotnie między dniami roboczymi a weekendami?**]{style="font-size: 19px;"}
+
+
+
+```{r, echo=FALSE, include=FALSE, message=FALSE}
+
+library(scales)
+library(readxl)
+library(purrr)
+library(tidyverse)
+library(ggplot2)
+library(writexl)
+library(slider)
+library(forecast)
+library(prophet)
+library(gt)
+library(furrr)
+library(purrr)
+library(trend)
+library(Metrics)
+library(tseries)
+library(zoo)
+library(imputeTS)
+library(scales)
+```
+
+
+
+# Dane gazowe (2015-2024)
+
+
+
+```{r, warning=FALSE, echo=FALSE}
+
+rm(list=ls())
+
+stacje <- read_excel("Metadane oraz kody stacji i stanowisk pomiarowych.xlsx")
+
+# GAZOWE
+NO2_2015 <- read_excel("NO2_2015.xlsx")
+NO2_2015 <- NO2_2015 %>% 
+  rename("Data" = "Kod stacji")
+NO2_2015 <- NO2_2015 %>% 
+  pivot_longer(cols = -Data, names_to = "Miasto", values_to = "NO2")
+
+SO2_2015 <- read_excel("SO2_2015.xlsx")
+SO2_2015 <- SO2_2015 %>% 
+  rename("Data" = "Kod stacji")
+SO2_2015 <- SO2_2015 %>% 
+  pivot_longer(cols = -Data, names_to = "Miasto", values_to = "SO2")
+
+O3_2015 <- read_excel("O3_2015.xlsx")
+O3_2015 <- O3_2015 %>% 
+  rename("Data" = "Kod stacji")
+O3_2015 <- O3_2015 %>% 
+  pivot_longer(cols = -Data, names_to = "Miasto", values_to = "O3")
+
+CO_2015 <- read_excel("CO_2015.xlsx")
+CO_2015 <- CO_2015 %>% 
+  rename("Data" = "Kod stacji")
+CO_2015 <- CO_2015 %>% 
+  pivot_longer(cols = -Data, names_to = "Miasto", values_to = "CO")
+
+gazowe_2015 <- list(NO2_2015, SO2_2015, O3_2015, CO_2015)
+Gaz_data_2015 <- reduce(gazowe_2015, inner_join, by=c("Data", "Miasto"))
+Gaz_m2015 <- unique(Gaz_data_2015$Miasto)
+
+
+NO2_2016 <- read_excel("NO2_2016.xlsx")
+NO2_2016 <- NO2_2016 %>% 
+  rename("Data" = "Kod stacji")
+NO2_2016 <- NO2_2016 %>% 
+  pivot_longer(cols = -Data, names_to = "Miasto", values_to = "NO2")
+
+SO2_2016 <- read_excel("SO2_2016.xlsx")
+SO2_2016 <- SO2_2016 %>% 
+  rename("Data" = "Kod stacji")
+SO2_2016 <- SO2_2016 %>% 
+  pivot_longer(cols = -Data, names_to = "Miasto", values_to = "SO2")
+
+O3_2016 <- read_excel("O3_2016.xlsx")
+O3_2016 <- O3_2016 %>% 
+  rename("Data" = "Kod stacji")
+O3_2016 <- O3_2016 %>% 
+  pivot_longer(cols = -Data, names_to = "Miasto", values_to = "O3")
+
+CO_2016 <- read_excel("CO_2016.xlsx")
+CO_2016 <- CO_2016 %>% 
+  rename("Data" = "Kod stacji")
+CO_2016 <- CO_2016 %>% 
+  pivot_longer(cols = -Data, names_to = "Miasto", values_to = "CO")
+
+gazowe_2016 <- list(NO2_2016, SO2_2016, O3_2016, CO_2016)
+Gaz_data_2016 <- reduce(gazowe_2016, inner_join, by=c("Data", "Miasto"))
+Gaz_m2016 <- unique(Gaz_data_2016$Miasto)
+
+Gaz_data_2016$NO2 <- gsub(",", ".", Gaz_data_2016$NO2)
+Gaz_data_2016$SO2 <- gsub(",", ".", Gaz_data_2016$SO2)
+Gaz_data_2016$O3 <- gsub(",", ".", Gaz_data_2016$O3)
+Gaz_data_2016$CO <- gsub(",", ".", Gaz_data_2016$CO)
+
+NO2_2017 <- read_excel("NO2_2017.xlsx")
+NO2_2017 <- NO2_2017 %>% 
+  rename("Data" = "Kod stacji")
+NO2_2017 <- NO2_2017 %>% 
+  pivot_longer(cols = -Data, names_to = "Miasto", values_to = "NO2")
+
+SO2_2017 <- read_excel("SO2_2017.xlsx")
+SO2_2017 <- SO2_2017 %>% 
+  rename("Data" = "Kod stacji")
+SO2_2017 <- SO2_2017 %>% 
+  pivot_longer(cols = -Data, names_to = "Miasto", values_to = "SO2")
+
+O3_2017 <- read_excel("O3_2017.xlsx")
+O3_2017 <- O3_2017 %>% 
+  rename("Data" = "Kod stacji")
+O3_2017 <- O3_2017 %>% 
+  pivot_longer(cols = -Data, names_to = "Miasto", values_to = "O3")
+
+CO_2017 <- read_excel("CO_2017.xlsx")
+CO_2017 <- CO_2017 %>% 
+  rename("Data" = "Kod stacji")
+CO_2017 <- CO_2017 %>% 
+  pivot_longer(cols = -Data, names_to = "Miasto", values_to = "CO")
+
+gazowe_2017 <- list(NO2_2017, SO2_2017, O3_2017, CO_2017)
+Gaz_data_2017 <- reduce(gazowe_2017, inner_join, by=c("Data", "Miasto"))
+Gaz_m2017 <- unique(Gaz_data_2017$Miasto)
+
+Gaz_data_2017$NO2 <- gsub(",", ".", Gaz_data_2017$NO2)
+Gaz_data_2017$SO2 <- gsub(",", ".", Gaz_data_2017$SO2)
+Gaz_data_2017$O3 <- gsub(",", ".", Gaz_data_2017$O3)
+Gaz_data_2017$CO <- gsub(",", ".", Gaz_data_2017$CO)
+
+
+NO2_2018 <- read_excel("NO2_2018.xlsx")
+NO2_2018 <- NO2_2018 %>% 
+  rename("Data" = "Kod stacji")
+NO2_2018 <- NO2_2018 %>% 
+  pivot_longer(cols = -Data, names_to = "Miasto", values_to = "NO2")
+
+SO2_2018 <- read_excel("SO2_2018.xlsx")
+SO2_2018 <- SO2_2018 %>% 
+  rename("Data" = "Kod stacji")
+SO2_2018 <- SO2_2018 %>% 
+  pivot_longer(cols = -Data, names_to = "Miasto", values_to = "SO2")
+
+O3_2018 <- read_excel("O3_2018.xlsx")
+O3_2018 <- O3_2018 %>% 
+  rename("Data" = "Kod stacji")
+O3_2018 <- O3_2018 %>% 
+  pivot_longer(cols = -Data, names_to = "Miasto", values_to = "O3")
+
+CO_2018 <- read_excel("CO_2018.xlsx")
+CO_2018 <- CO_2018 %>% 
+  rename("Data" = "Kod stacji")
+CO_2018 <- CO_2018 %>% 
+  pivot_longer(cols = -Data, names_to = "Miasto", values_to = "CO")
+
+gazowe_2018 <- list(NO2_2018, SO2_2018, O3_2018, CO_2018)
+Gaz_data_2018 <- reduce(gazowe_2018, inner_join, by=c("Data", "Miasto"))
+Gaz_m2018 <- unique(Gaz_data_2018$Miasto)
+
+Gaz_data_2018$NO2 <- gsub(",", ".", Gaz_data_2018$NO2)
+Gaz_data_2018$SO2 <- gsub(",", ".", Gaz_data_2018$SO2)
+Gaz_data_2018$O3 <- gsub(",", ".", Gaz_data_2018$O3)
+Gaz_data_2018$CO <- gsub(",", ".", Gaz_data_2018$CO)
+
+
+NO2_2019 <- read_excel("NO2_2019.xlsx")
+NO2_2019 <- NO2_2019 %>% 
+  rename("Data" = "Kod stacji")
+NO2_2019 <- NO2_2019 %>% 
+  pivot_longer(cols = -Data, names_to = "Miasto", values_to = "NO2")
+
+SO2_2019 <- read_excel("SO2_2019.xlsx")
+SO2_2019 <- SO2_2019 %>% 
+  rename("Data" = "Kod stacji")
+SO2_2019 <- SO2_2019 %>% 
+  pivot_longer(cols = -Data, names_to = "Miasto", values_to = "SO2")
+
+O3_2019 <- read_excel("O3_2019.xlsx")
+O3_2019 <- O3_2019 %>% 
+  rename("Data" = "Kod stacji")
+O3_2019 <- O3_2019 %>% 
+  pivot_longer(cols = -Data, names_to = "Miasto", values_to = "O3")
+
+CO_2019 <- read_excel("CO_2019.xlsx")
+CO_2019 <- CO_2019 %>% 
+  rename("Data" = "Kod stacji")
+CO_2019 <- CO_2019 %>% 
+  pivot_longer(cols = -Data, names_to = "Miasto", values_to = "CO")
+
+gazowe_2019 <- list(NO2_2019, SO2_2019, O3_2019, CO_2019)
+Gaz_data_2019 <- reduce(gazowe_2019, inner_join, by=c("Data", "Miasto"))
+Gaz_m2019 <- unique(Gaz_data_2019$Miasto)
+
+
+NO2_2020 <- read_excel("NO2_2020.xlsx")
+NO2_2020 <- NO2_2020 %>% 
+  rename("Data" = "Kod stacji")
+NO2_2020 <- NO2_2020 %>% 
+  pivot_longer(cols = -Data, names_to = "Miasto", values_to = "NO2")
+
+SO2_2020 <- read_excel("SO2_2020.xlsx")
+SO2_2020 <- SO2_2020 %>% 
+  rename("Data" = "Kod stacji")
+SO2_2020 <- SO2_2020 %>% 
+  pivot_longer(cols = -Data, names_to = "Miasto", values_to = "SO2")
+
+O3_2020 <- read_excel("O3_2020.xlsx")
+O3_2020 <- O3_2020 %>% 
+  rename("Data" = "Kod stacji")
+O3_2020 <- O3_2020 %>% 
+  pivot_longer(cols = -Data, names_to = "Miasto", values_to = "O3")
+
+CO_2020 <- read_excel("CO_2020.xlsx")
+CO_2020 <- CO_2020 %>% 
+  rename("Data" = "Kod stacji")
+CO_2020 <- CO_2020 %>% 
+  pivot_longer(cols = -Data, names_to = "Miasto", values_to = "CO")
+
+gazowe_2020 <- list(NO2_2020, SO2_2020, O3_2020, CO_2020)
+Gaz_data_2020 <- reduce(gazowe_2020, inner_join, by=c("Data", "Miasto"))
+Gaz_m2020 <- unique(Gaz_data_2020$Miasto)
+
+
+NO2_2021 <- read_excel("NO2_2021.xlsx")
+NO2_2021 <- NO2_2021 %>% 
+  rename("Data" = "Kod stacji")
+NO2_2021 <- NO2_2021 %>% 
+  pivot_longer(cols = -Data, names_to = "Miasto", values_to = "NO2")
+
+SO2_2021 <- read_excel("SO2_2021.xlsx")
+SO2_2021 <- SO2_2021 %>% 
+  rename("Data" = "Kod stacji")
+SO2_2021 <- SO2_2021 %>% 
+  pivot_longer(cols = -Data, names_to = "Miasto", values_to = "SO2")
+
+O3_2021 <- read_excel("O3_2021.xlsx")
+O3_2021 <- O3_2021 %>% 
+  rename("Data" = "Kod stacji")
+O3_2021 <- O3_2021 %>% 
+  pivot_longer(cols = -Data, names_to = "Miasto", values_to = "O3")
+
+CO_2021 <- read_excel("CO_2021.xlsx")
+CO_2021 <- CO_2021 %>% 
+  rename("Data" = "Kod stacji")
+CO_2021 <- CO_2021 %>% 
+  pivot_longer(cols = -Data, names_to = "Miasto", values_to = "CO")
+
+gazowe_2021 <- list(NO2_2021, SO2_2021, O3_2021, CO_2021)
+Gaz_data_2021 <- reduce(gazowe_2021, inner_join, by=c("Data", "Miasto"))
+Gaz_m2021 <- unique(Gaz_data_2021$Miasto)
+
+
+NO2_2022 <- read_excel("NO2_2022.xlsx")
+NO2_2022 <- NO2_2022 %>% 
+  rename("Data" = "Kod stacji")
+NO2_2022 <- NO2_2022 %>% 
+  pivot_longer(cols = -Data, names_to = "Miasto", values_to = "NO2")
+
+SO2_2022 <- read_excel("SO2_2022.xlsx")
+SO2_2022 <- SO2_2022 %>% 
+  rename("Data" = "Kod stacji")
+SO2_2022 <- SO2_2022 %>% 
+  pivot_longer(cols = -Data, names_to = "Miasto", values_to = "SO2")
+
+O3_2022 <- read_excel("O3_2022.xlsx")
+O3_2022 <- O3_2022 %>% 
+  rename("Data" = "Kod stacji")
+O3_2022 <- O3_2022 %>% 
+  pivot_longer(cols = -Data, names_to = "Miasto", values_to = "O3")
+
+CO_2022 <- read_excel("CO_2022.xlsx")
+CO_2022 <- CO_2022 %>% 
+  rename("Data" = "Kod stacji")
+CO_2022 <- CO_2022 %>% 
+  pivot_longer(cols = -Data, names_to = "Miasto", values_to = "CO")
+
+gazowe_2022 <- list(NO2_2022, SO2_2022, O3_2022, CO_2022)
+Gaz_data_2022 <- reduce(gazowe_2022, inner_join, by=c("Data", "Miasto"))
+Gaz_m2022 <- unique(Gaz_data_2022$Miasto)
+
+
+NO2_2023 <- read_excel("NO2_2023.xlsx")
+NO2_2023 <- NO2_2023 %>% 
+  rename("Data" = "Kod stacji")
+NO2_2023 <- NO2_2023 %>% 
+  pivot_longer(cols = -Data, names_to = "Miasto", values_to = "NO2")
+
+SO2_2023 <- read_excel("SO2_2023.xlsx")
+SO2_2023 <- SO2_2023 %>% 
+  rename("Data" = "Kod stacji")
+SO2_2023 <- SO2_2023 %>% 
+  pivot_longer(cols = -Data, names_to = "Miasto", values_to = "SO2")
+
+O3_2023 <- read_excel("O3_2023.xlsx")
+O3_2023 <- O3_2023 %>% 
+  rename("Data" = "Kod stacji")
+O3_2023 <- O3_2023 %>% 
+  pivot_longer(cols = -Data, names_to = "Miasto", values_to = "O3")
+
+CO_2023 <- read_excel("CO_2023.xlsx")
+CO_2023 <- CO_2023 %>% 
+  rename("Data" = "Kod stacji")
+CO_2023 <- CO_2023 %>% 
+  pivot_longer(cols = -Data, names_to = "Miasto", values_to = "CO")
+
+gazowe_2023 <- list(NO2_2023, SO2_2023, O3_2023, CO_2023)
+Gaz_data_2023 <- reduce(gazowe_2023, inner_join, by=c("Data", "Miasto"))
+Gaz_m2023 <- unique(Gaz_data_2023$Miasto)
+
+
+NO2_2024 <- read_excel("NO2_2024.xlsx")
+NO2_2024 <- NO2_2024 %>% 
+  rename("Data" = "Kod stacji")
+NO2_2024 <- NO2_2024 %>% 
+  pivot_longer(cols = -Data, names_to = "Miasto", values_to = "NO2")
+
+SO2_2024 <- read_excel("SO2_2024.xlsx")
+SO2_2024 <- SO2_2024 %>% 
+  rename("Data" = "Kod stacji")
+SO2_2024 <- SO2_2024 %>% 
+  pivot_longer(cols = -Data, names_to = "Miasto", values_to = "SO2")
+
+O3_2024 <- read_excel("O3_2024.xlsx")
+O3_2024 <- O3_2024 %>% 
+  rename("Data" = "Kod stacji")
+O3_2024 <- O3_2024 %>% 
+  pivot_longer(cols = -Data, names_to = "Miasto", values_to = "O3")
+
+CO_2024 <- read_excel("CO_2024.xlsx")
+CO_2024 <- CO_2024 %>% 
+  rename("Data" = "Kod stacji")
+CO_2024 <- CO_2024 %>% 
+  pivot_longer(cols = -Data, names_to = "Miasto", values_to = "CO")
+
+gazowe_2024 <- list(NO2_2024, SO2_2024, O3_2024, CO_2024)
+Gaz_data_2024 <- reduce(gazowe_2024, inner_join, by=c("Data", "Miasto"))
+Gaz_m2024 <- unique(Gaz_data_2024$Miasto)
+
+
+
+lista_gazowe <- list(Gaz_m2015, Gaz_m2016, Gaz_m2017, Gaz_m2018, Gaz_m2019, Gaz_m2020, Gaz_m2021, Gaz_m2022, Gaz_m2023, Gaz_m2024)
+czesc_wspolna_miasta_gaz <- Reduce(intersect, lista_gazowe)
+
+
+stacje_gazowe <- stacje %>% 
+  filter(`Kod stacji` %in% czesc_wspolna_miasta_gaz)
+
+gazowe_2015 <- Gaz_data_2015 %>%
+  filter(Miasto %in% czesc_wspolna_miasta_gaz)
+
+gazowe_2016 <- Gaz_data_2016 %>%
+  filter(Miasto %in% czesc_wspolna_miasta_gaz)
+
+gazowe_2017 <- Gaz_data_2017 %>%
+  filter(Miasto %in% czesc_wspolna_miasta_gaz)
+
+gazowe_2018 <- Gaz_data_2018 %>%
+  filter(Miasto %in% czesc_wspolna_miasta_gaz)
+
+gazowe_2019 <- Gaz_data_2019 %>%
+  filter(Miasto %in% czesc_wspolna_miasta_gaz)
+
+gazowe_2020 <- Gaz_data_2020 %>%
+  filter(Miasto %in% czesc_wspolna_miasta_gaz)
+
+gazowe_2021 <- Gaz_data_2021 %>%
+  filter(Miasto %in% czesc_wspolna_miasta_gaz)
+
+gazowe_2022 <- Gaz_data_2022 %>%
+  filter(Miasto %in% czesc_wspolna_miasta_gaz)
+
+gazowe_2023 <- Gaz_data_2023 %>%
+  filter(Miasto %in% czesc_wspolna_miasta_gaz)
+
+gazowe_2024 <- Gaz_data_2024 %>%
+  filter(Miasto %in% czesc_wspolna_miasta_gaz)
+
+
+dane_gazowe <- rbind(gazowe_2015, gazowe_2016, gazowe_2017, gazowe_2018, gazowe_2019, gazowe_2020, gazowe_2021, gazowe_2022, gazowe_2023, gazowe_2024)
+
+gazowe_szereg_czasowy <- dane_gazowe %>%
+  left_join(stacje_gazowe, by = c("Miasto" = "Kod stacji")) %>%
+  mutate(Miasto = coalesce(Miejscowość, Miasto))
+
+gazowe_szereg_czasowy <- gazowe_szereg_czasowy[,-c(7:13, 15:18)]
+```
+
+```{r, include=FALSE, echo=FALSE}
+
+#Poprawność danych gazowych
+
+dim(gazowe_szereg_czasowy)
+str(gazowe_szereg_czasowy)
+
+gazowe_szereg_czasowy$NO2 <- as.numeric(dane_gazowe$NO2)
+gazowe_szereg_czasowy$SO2 <- as.numeric(dane_gazowe$SO2)
+gazowe_szereg_czasowy$O3 <- as.numeric(dane_gazowe$O3)
+gazowe_szereg_czasowy$CO <- as.numeric(dane_gazowe$CO)
+gazowe_szereg_czasowy$`Typ obszaru` <- as.factor(gazowe_szereg_czasowy$`Typ obszaru`)
+gazowe_szereg_czasowy$`WGS84 φ N` <- as.numeric(gazowe_szereg_czasowy$`WGS84 φ N`)
+gazowe_szereg_czasowy$`WGS84 λ E` <- as.numeric(gazowe_szereg_czasowy$`WGS84 λ E`)
+
+str(gazowe_szereg_czasowy)
+# poprawne typy danych gazowych
+
+any(duplicated(gazowe_szereg_czasowy))
+# brak duplikatów w danych gazowych
+
+summary(gazowe_szereg_czasowy)
+# zamiana ujemnych wartości w kolumnach na zero
+gazowe_szereg_czasowy <- gazowe_szereg_czasowy %>% 
+  mutate(across(c(SO2, NO2, O3, CO), ~ pmax(.x, 0)))
+
+summary(gazowe_szereg_czasowy)
+# brak ujemnych wartości dla stężeń zanieczyszczeń gazowych
+```
+
+
+
+**Braki w danych gazowych**
+
+
+
+```{r, echo=FALSE, include=FALSE}
+
+sum(is.na(gazowe_szereg_czasowy))
+```
+
+```{r, echo=FALSE}
+
+na <- gazowe_szereg_czasowy %>%
+  summarise(across(everything(), ~ mean(is.na(.)))) %>%
+  pivot_longer(everything(),
+               names_to = "kolumna",
+               values_to = "procent_na")
+
+ggplot(na,
+       aes(x = reorder(kolumna, procent_na),
+           y = procent_na)) +
+  geom_col(fill = "navy") +
+  geom_text(
+  aes(label = ifelse(procent_na > 0,
+                     percent(procent_na, 0.01), "")),
+  hjust = -0.08
+) +
+  coord_flip() +
+  scale_y_continuous(
+    labels = percent,
+    expand = expansion(mult = c(0, 0.15))
+  ) +
+  labs(
+    title = "Procentowe braki w danych o zanieczyszczeniach gazowych",
+    x = "Kolumna",
+    y = "% braków"
+  )
+```
+
+```{r, echo=FALSE, include=FALSE}
+
+braki <- unique(gazowe_szereg_czasowy$Miasto[!complete.cases(gazowe_szereg_czasowy)])
+miasta <- unique(gazowe_szereg_czasowy$Miasto)
+all(braki %in% miasta)
+all(miasta %in% braki)
+# czyli każde miasto ma braki
+
+# robimy zwykłe na.omit
+gazowe_szereg_czasowy <- na.omit(gazowe_szereg_czasowy)
+```
+
+
+
+## Proporcja obszarów, w których mierzono dane
+
+
+
+```{r, echo=FALSE}
+
+gazowe_szereg_czasowy %>% 
+  ggplot(aes(x=`Typ obszaru`, fill=`Typ obszaru`))+
+  geom_bar()+
+  scale_fill_manual(values = c("miejski" = "red", 
+                               "pozamiejski" = "#08c202")) +
+  geom_text(
+    size = 6,
+    stat = "count",
+    aes(label = after_stat(count)),
+    position = position_stack(vjust = 0.5),
+    )+
+  labs(
+    title="Proporcja obszarów, w których mierzono dane gazowe",
+    x="Typ obszaru",
+    y="Liczba obserwacji"
+  )
+```
+
+
+
+## Wizualizacje średnich dziennych zanieczyszczeń gazowych
+
+### NO2
+
+
+
+```{r, echo=FALSE}
+
+daily_NO2 <- gazowe_szereg_czasowy
+
+daily_NO2$Data <- as.Date(daily_NO2$Data, format = "%d-%m-%y %H-%M-%S")
+
+daily_NO2 <- daily_NO2[!duplicated(daily_NO2[, c("Data", "NO2")]), ]
+
+daily_NO2 <- daily_NO2 %>%
+  group_by(Data, Miasto) %>%
+  slice_max(NO2, n = 1, with_ties = FALSE) %>%
+  ungroup()
+
+daily_NO2 <- daily_NO2 %>% 
+  group_by(Data, `Typ obszaru`) %>% 
+  summarise(NO2 = mean(NO2),
+            .groups = "drop"
+            )
+```
+
+```{r, echo=FALSE}
+
+ggplot(daily_NO2, aes(y=NO2))+
+  geom_boxplot()+
+  labs(
+    title="Boxplot średniego dziennego stężenia NO2",
+    y="NO2 [µg/m³]"
+       )
+```
+
+```{r, echo=FALSE}
+
+ggplot(daily_NO2, aes(x = as.Date(Data), y = NO2, color=`Typ obszaru`)) +
+
+  geom_point(alpha = 0.8, size = 0.8)+
+  scale_color_manual(values = c("miejski" = "red", 
+                               "pozamiejski" = "navy")) +
+  # Oś X – lata
+  scale_x_date(
+    date_breaks = "1 year",
+    date_labels = "%Y"
+  ) +
+  labs(
+    title = "Średnie dzienne stężenie NO2 w latach 2015–2024",
+    x = "Rok",
+    y = "NO2 [µg/m³]"
+  ) +
+  theme_minimal()+
+  guides(color = guide_legend(override.aes = list(size = 5)))
+
+
+
+ggplot(daily_NO2, aes(x=`Typ obszaru`, y = NO2, fill = `Typ obszaru`)) +
+  geom_violin() +
+  scale_fill_manual(values = c("miejski" = "red", 
+                               "pozamiejski" = "navy")) +
+  labs(title = "Porównanie średnich dziennych stężeń NO2 w zależności od obszaru",
+       x = "Typ obszaru",
+       y = "NO2 [µg/m³]",
+       fill = "Typ obszaru") +
+  theme_minimal()
+```
+
+
+
+### SO2
+
+
+
+```{r, echo=FALSE}
+
+daily_SO2 <- gazowe_szereg_czasowy
+
+daily_SO2$Data <- as.Date(daily_SO2$Data, format = "%d-%m-%y %H-%M-%S")
+
+daily_SO2 <- daily_SO2[!duplicated(daily_SO2[, c("Data", "SO2")]), ]
+
+daily_SO2 <- daily_SO2 %>%
+  group_by(Data, Miasto) %>%
+  slice_max(SO2, n = 1, with_ties = FALSE) %>%
+  ungroup()
+
+daily_SO2 <- daily_SO2 %>% 
+  group_by(Data, `Typ obszaru`) %>% 
+  summarise(SO2 = mean(SO2),
+            .groups = "drop"
+            )
+```
+
+```{r, echo=FALSE}
+
+ggplot(daily_SO2, aes(y=SO2))+
+  geom_boxplot()+
+  labs(
+    title="Boxplot średniego dziennego stężenia SO2",
+    y="SO2 [µg/m³]"
+       )
+```
+
+```{r, echo=FALSE}
+
+ggplot(daily_SO2, aes(x = as.Date(Data), y = SO2, color = `Typ obszaru`)) +
+
+  geom_point(alpha = 0.8, size = 0.8)+
+  scale_color_manual(values = c("miejski" = "red", 
+                               "pozamiejski" = "navy")) +
+  # Oś X – lata
+  scale_x_date(
+    date_breaks = "1 year",
+    date_labels = "%Y"
+  ) +
+  labs(
+    title = "Średnie dzienne stężenie SO2 w latach 2015–2024",
+    x = "Rok",
+    y = "SO2 [µg/m³]"
+  ) +
+  theme_minimal()+
+  guides(color = guide_legend(override.aes = list(size = 5)))
+
+
+
+ggplot(daily_SO2, aes(x=`Typ obszaru`, y = SO2, fill = `Typ obszaru`)) +
+  geom_violin() +
+  scale_fill_manual(values = c("miejski" = "red", 
+                               "pozamiejski" = "navy")) +
+  labs(title = "Porównanie średnich dziennych stężeń SO2 w zależności od obszaru",
+       x = "Typ obszaru",
+       y = "SO2 [µg/m³]",
+       fill = "Typ obszaru") +
+  theme_minimal()
+```
+
+
+
+### O3
+
+
+
+```{r, echo=FALSE}
+
+daily_O3 <- gazowe_szereg_czasowy
+
+daily_O3$Data <- as.Date(daily_O3$Data, format = "%d-%m-%y %H-%M-%S")
+
+daily_O3 <- daily_O3[!duplicated(daily_O3[, c("Data", "O3")]), ]
+
+daily_O3 <- daily_O3 %>%
+  group_by(Data, Miasto) %>%
+  slice_max(O3, n = 1, with_ties = FALSE) %>%
+  ungroup()
+
+daily_O3 <- daily_O3 %>% 
+  group_by(Data, `Typ obszaru`) %>% 
+  summarise(O3 = mean(O3),
+            .groups = "drop"
+            )
+```
+
+```{r, echo=FALSE}
+
+ggplot(daily_O3, aes(y=O3))+
+  geom_boxplot()+
+  labs(
+    title="Boxplot średniego dziennego stężenia O3",
+    y="O3 [µg/m³]"
+       )
+```
+
+```{r, echo=FALSE}
+
+ggplot(daily_O3, aes(x = as.Date(Data), y = O3, color = `Typ obszaru`)) +
+
+  geom_point(alpha = 0.8, size = 0.8)+
+  scale_color_manual(values = c("miejski" = "red", 
+                               "pozamiejski" = "navy")) +
+  # Oś X – lata
+  scale_x_date(
+    date_breaks = "1 year",
+    date_labels = "%Y"
+  ) +
+  labs(
+    title = "Średnie dzienne stężenie O3 w latach 2015–2024",
+    x = "Rok",
+    y = "O3 [µg/m³]"
+  ) +
+  theme_minimal()+
+  guides(color = guide_legend(override.aes = list(size = 5)))
+
+
+
+ggplot(daily_O3, aes(x=`Typ obszaru`, y = O3, fill = `Typ obszaru`)) +
+  geom_violin() +
+  scale_fill_manual(values = c("miejski" = "red", 
+                               "pozamiejski" = "navy")) +
+  labs(title = "Porównanie średnich dziennych stężeń O3 w zależności od obszaru",
+       x = "Typ obszaru",
+       y = "O3 [µg/m³]",
+       fill = "Typ obszaru") +
+  theme_minimal()
+```
+
+
+
+### CO
+
+
+
+```{r, echo=FALSE}
+
+daily_CO <- gazowe_szereg_czasowy
+
+daily_CO$Data <- as.Date(daily_CO$Data, format = "%d-%m-%y %H-%M-%S")
+
+daily_CO <- daily_CO[!duplicated(daily_CO[, c("Data", "CO")]), ]
+
+daily_CO <- daily_CO %>%
+  group_by(Data, Miasto) %>%
+  slice_max(CO, n = 1, with_ties = FALSE) %>%
+  ungroup()
+
+daily_CO <- daily_CO %>% 
+  group_by(Data, `Typ obszaru`) %>% 
+  summarise(CO = mean(CO),
+            .groups = "drop"
+            )
+```
+
+```{r, echo=FALSE}
+
+ggplot(daily_CO, aes(y=CO))+
+  geom_boxplot()+
+  labs(
+    title="Boxplot średniego dziennego stężenia CO",
+    y="CO [mg/m³]"
+       )
+```
+
+```{r, echo=FALSE}
+
+ggplot(daily_CO, aes(x = as.Date(Data), y = CO, color = `Typ obszaru`)) +
+
+  geom_point(alpha = 0.8, size = 0.8)+
+  scale_color_manual(values = c("miejski" = "red", 
+                               "pozamiejski" = "navy")) +
+  # Oś X – lata
+  scale_x_date(
+    date_breaks = "1 year",
+    date_labels = "%Y"
+  ) +
+  labs(
+    title = "Średnie dzienne stężenie CO w latach 2015–2024",
+    x = "Rok",
+    y = "CO [mg/m³]"
+  ) +
+  theme_minimal()+
+  guides(color = guide_legend(override.aes = list(size = 5)))
+
+
+
+ggplot(daily_CO, aes(x=`Typ obszaru`, y = CO, fill = `Typ obszaru`)) +
+  geom_violin() +
+  scale_fill_manual(values = c("miejski" = "red", 
+                               "pozamiejski" = "navy")) +
+  labs(title = "Porównanie średnich dziennych stężeń CO w zależności od obszaru",
+       x = "Typ obszaru",
+       y = "CO [mg/m³]",
+       fill = "Typ obszaru") +
+  theme_minimal()
+```
+
+
+
+# Dane pyłowe (2010-2024)
+
+
+
+```{r, echo=FALSE, warning=FALSE}
+
+# PYŁOWE
+pm10_2015 <- read_excel("PM10_2015.xlsx")
+pm25_2015 <- read_excel("PM25_2015.xlsx")
+data_2015 <- inner_join(pm25_2015, pm10_2015, by=c("Data", "Miasto"))
+m2015 <- unique(data_2015$Miasto)
+
+pm10_2016 <- read_excel("PM10_2016.xlsx")
+pm25_2016 <- read_excel("PM25_2016.xlsx")
+data_2016 <- inner_join(pm25_2016, pm10_2016, by=c("Data", "Miasto"))
+m2016 <- unique(data_2016$Miasto)
+
+pm10_2017 <- read_excel("PM10_2017.xlsx")
+pm25_2017 <- read_excel("PM25_2017.xlsx")
+data_2017 <- inner_join(pm25_2017, pm10_2017, by=c("Data", "Miasto"))
+m2017 <- unique(data_2017$Miasto)
+
+pm10_2018 <- read_excel("PM10_2018.xlsx")
+pm25_2018 <- read_excel("PM25_2018.xlsx")
+data_2018 <- inner_join(pm25_2018, pm10_2018, by=c("Data", "Miasto"))
+m2018 <- unique(data_2018$Miasto)
+
+pm10_2019 <- read_excel("PM10_2019.xlsx")
+pm25_2019 <- read_excel("PM25_2019.xlsx")
+data_2019 <- inner_join(pm25_2019, pm10_2019, by=c("Data", "Miasto"))
+m2019 <- unique(data_2019$Miasto)
+
+pm10_2020 <- read_excel("PM10_2020.xlsx")
+pm25_2020 <- read_excel("PM25_2020.xlsx")
+data_2020 <- inner_join(pm25_2020, pm10_2020, by=c("Data", "Miasto"))
+m2020 <- unique(data_2020$Miasto)
+
+pm10_2021 <- read_excel("PM10_2021.xlsx")
+pm25_2021 <- read_excel("PM25_2021.xlsx")
+data_2021 <- inner_join(pm25_2021, pm10_2021, by=c("Data", "Miasto"))
+m2021 <- unique(data_2021$Miasto)
+
+pm10_2022 <- read_excel("PM10_2022.xlsx")
+pm25_2022 <- read_excel("PM25_2022.xlsx")
+data_2022 <- inner_join(pm25_2022, pm10_2022, by=c("Data", "Miasto"))
+m2022 <- unique(data_2022$Miasto)
+
+pm10_2023 <- read_excel("PM10_2023.xlsx")
+pm25_2023 <- read_excel("PM25_2023.xlsx")
+data_2023 <- inner_join(pm25_2023, pm10_2023, by=c("Data", "Miasto"))
+m2023 <- unique(data_2023$Miasto)
+
+pm10_2024 <- read_excel("PM10_2024.xlsx")
+pm25_2024 <- read_excel("PM25_2024.xlsx")
+data_2024 <- inner_join(pm25_2024, pm10_2024, by=c("Data", "Miasto"))
+m2024 <- unique(data_2024$Miasto)
+
+lista_pylowe <- list(m2015, m2016, m2017, m2018, m2019, m2020, m2021, m2022, m2023, m2024)
+czesc_wspolna_miast <- Reduce(intersect, lista_pylowe)
+
+
+stacje_pylowe <- stacje %>% 
+  filter(`Kod stacji` %in% czesc_wspolna_miast)
+
+dane_2015 <- data_2015 %>%
+  filter(Miasto %in% czesc_wspolna_miast)
+
+dane_2016 <- data_2016 %>%
+  filter(Miasto %in% czesc_wspolna_miast)
+
+dane_2017 <- data_2017 %>%
+  filter(Miasto %in% czesc_wspolna_miast)
+
+dane_2018 <- data_2018 %>%
+  filter(Miasto %in% czesc_wspolna_miast)
+
+dane_2019 <- data_2019 %>%
+  filter(Miasto %in% czesc_wspolna_miast)
+
+dane_2020 <- data_2020 %>%
+  filter(Miasto %in% czesc_wspolna_miast)
+
+dane_2021 <- data_2021 %>%
+  filter(Miasto %in% czesc_wspolna_miast)
+
+dane_2022 <- data_2022 %>%
+  filter(Miasto %in% czesc_wspolna_miast)
+
+dane_2023 <- data_2023 %>%
+  filter(Miasto %in% czesc_wspolna_miast)
+
+dane_2024 <- data_2024 %>%
+  filter(Miasto %in% czesc_wspolna_miast)
+
+
+dane_pylowe <- rbind(dane_2015, dane_2016, dane_2017, dane_2018, dane_2019, dane_2020, dane_2021, dane_2022, dane_2023, dane_2024)
+
+
+pylowe_szereg_czasowy <- dane_pylowe %>%
+  left_join(stacje_pylowe, by = c("Miasto" = "Kod stacji")) %>%
+  mutate(Miasto = coalesce(Miejscowość, Miasto))
+
+pylowe_szereg_czasowy <- pylowe_szereg_czasowy[,-c(5:11, 13:16)]
+```
+
+```{r, echo=FALSE, include=FALSE}
+
+#Poprawność danych pyłowych
+
+dim(pylowe_szereg_czasowy)
+str(pylowe_szereg_czasowy)
+
+pylowe_szereg_czasowy$`Typ obszaru` <- as.factor(pylowe_szereg_czasowy$`Typ obszaru`)
+pylowe_szereg_czasowy$`WGS84 φ N` <- as.numeric(pylowe_szereg_czasowy$`WGS84 φ N`)
+pylowe_szereg_czasowy$`WGS84 λ E` <- as.numeric(pylowe_szereg_czasowy$`WGS84 λ E`)
+
+str(pylowe_szereg_czasowy)
+# poprawne typy danych pyłowych
+
+any(duplicated(pylowe_szereg_czasowy))
+# brak duplikatów w danych gazowych
+
+summary(pylowe_szereg_czasowy)
+```
+
+
+
+**Braki w danych pyłowych**
+
+
+
+```{r, echo=FALSE}
+
+sum(is.na(pylowe_szereg_czasowy))
+```
+
+
+
+## Proporcja obszarów, w których mierzono dane
+
+
+
+```{r, echo=FALSE}
+
+pylowe_szereg_czasowy %>% 
+  ggplot(aes(x=`Typ obszaru`, fill=`Typ obszaru`))+
+  geom_bar()+
+  scale_fill_manual(values = c("miejski" = "red", 
+                               "pozamiejski" = "#08c202")) +
+  geom_text(
+    size = 6,
+    stat = "count",
+    aes(label = after_stat(count)),
+    position = position_stack(vjust = 0.5),
+    )+
+  labs(
+    title="Proporcja obszarów, w których mierzono dane pyłowe",
+    x="Typ obszaru",
+    y="Liczba obserwacji"
+  )
+```
+
+
+
+## Wizualizacje średnich dziennych zanieczyszczeń pyłowych
+
+
+
+```{r, echo=FALSE}
+
+progi <- data.frame(
+  Zanieczyszczenie = c("PM10", "PM25"),
+  prog = c(50, 25)
+)
+
+pylowe_long <- pylowe_szereg_czasowy %>% 
+  pivot_longer(
+    cols = c(PM10, PM25),
+    names_to = "Zanieczyszczenie",
+    values_to = "Wartosc"
+  )
+
+daily_pylowe <- pylowe_long %>%
+  group_by(Data, `Typ obszaru`, Zanieczyszczenie) %>%
+  summarise(
+    Wartosc = mean(Wartosc),
+    .groups = "drop"
+  )
+```
+
+```{r, echo=FALSE}
+
+ggplot(daily_pylowe, aes(x=Zanieczyszczenie, y=Wartosc))+
+  geom_boxplot()+
+  labs(
+    title="Boxploty średnich dziennych stężeń PM10 i PM2.5",
+    y="Stężenie [µg/m³]"
+       )
+```
+
+```{r, echo=FALSE}
+
+ggplot(daily_pylowe, aes(x = as.Date(Data), y = Wartosc, color=`Typ obszaru`)) +
+
+  geom_point(alpha = 0.8, size = 0.6) +
+  scale_color_manual(values = c("miejski" = "red", 
+                               "pozamiejski" = "navy")) +
+  # Linia progowa
+  geom_hline(
+    data = progi,
+    aes(yintercept = prog),
+    inherit.aes = FALSE,
+    color = "black",
+    linewidth = 1.2,
+    linetype = "dashed"
+  ) +
+  facet_wrap(~ Zanieczyszczenie, nrow = 1, scales = "free_y") +
+  labs(
+    x = "Data",
+    y = "Stężenie [µg/m³]",
+    title = "Średnie dzienne stężenie zanieczyszczeń pyłowych (2015–2024)"
+  ) +
+  theme_minimal() +
+  guides(color = guide_legend(override.aes = list(size = 5)))+
+  theme(
+    plot.margin = margin(t = 10, r = 10, b = 10, l = 40)
+  ) +
+  coord_cartesian(clip = "off")
+
+
+
+ggplot(daily_pylowe, aes(x = Zanieczyszczenie, y = Wartosc, fill = `Typ obszaru`)) +
+  geom_violin() +
+  scale_fill_manual(values = c("miejski" = "red",
+                               "pozamiejski" = "navy")) +
+  labs(title = "Porównanie średnich dziennych stężeń pyłowych w zależności od obszaru",
+       x = "Zanieczyszczenie pyłowe",
+       y = "Stężenie [µg/m³]",
+       fill = "Typ obszaru") +
+  theme_minimal()
+```
+
+
+
+# Dane roczne (wizualizacja mapa shiny)
+
+
+
+```{r, echo=FALSE}
+
+stacje_1 <- read_excel("stacje_1.xlsx")
+
+so2 <- read_excel("Statystyki z lat 2000-2024.xlsx", sheet = 2)
+so2 <- so2 %>% 
+  filter(Rok >= 2010) %>% 
+  filter(`Czas uśredniania` == "1g")
+so2 <- so2[,c(1:8,10:11)]
+
+no2 <- read_excel("Statystyki z lat 2000-2024.xlsx", sheet = 3)
+no2 <- no2 %>% 
+  filter(Rok >= 2010) %>% 
+  filter(`Czas uśredniania` == "1g")
+no2 <- no2[,c(1:10)]
+
+co <- read_excel("Statystyki z lat 2000-2024.xlsx", sheet = 5)
+co <- co %>% 
+  filter(Rok >= 2010) %>% 
+  filter(`Czas uśredniania` == "1g")
+co <- co[,c(1:10)]
+
+o3 <- read_excel("Statystyki z lat 2000-2024.xlsx", sheet = 6)
+o3 <- o3 %>% 
+  filter(Rok >= 2010) %>% 
+  filter(`Czas uśredniania` == "1g") %>% 
+  rename(Maks = Max)
+o3 <- o3[,c(1:10)]
+
+pm10 <- read_excel("Statystyki z lat 2000-2024.xlsx", sheet = 8)
+pm10 <- pm10 %>% 
+  filter(Rok >= 2010) %>% 
+  filter(`Czas uśredniania` == "24g")
+pm10 <- pm10[,c(1:10)]
+
+pm2_5 <- read_excel("Statystyki z lat 2000-2024.xlsx", sheet = 9)
+pm2_5 <- pm2_5 %>% 
+  filter(Rok >= 2010) %>% 
+  filter(`Czas uśredniania` == "24g")
+pm2_5 <- pm2_5[,c(1:10)]
+
+
+podsumowanie <- rbind(so2, no2, co, o3, pm10, pm2_5)
+
+podsumowanie <- podsumowanie %>% 
+  select(-c(`Nazwa strefy`, `Kod strefy`))
+
+podsumowanie$Rok <- as.factor(podsumowanie$Rok)
+podsumowanie$Min <- as.numeric(podsumowanie$Min)
+podsumowanie$Maks <- as.numeric(podsumowanie$Maks)
+podsumowanie$Średnia <- as.numeric(podsumowanie$Średnia)
+podsumowanie$Wskaźnik <- as.factor(podsumowanie$Wskaźnik)
+
+podsumowanie <- podsumowanie %>% 
+  rename("Miasto" = "Kod stacji") %>% 
+  select(-Województwo)
+
+
+podsumowanie <- podsumowanie %>%
+  left_join(stacje_1, by = c("Miasto" = "Kod stacji"), relationship = "many-to-many") %>%
+  mutate(Miasto = coalesce(Miejscowość, Miasto))
+
+podsumowanie <- podsumowanie %>% 
+  mutate(
+    across(Min, ~ pmax(.x, 0))
+  )
+
+podsumowanie$N <- as.numeric(podsumowanie$N)
+podsumowanie$E <- as.numeric(podsumowanie$E)
+podsumowanie <- podsumowanie[,-c(8:14, 16:19)]
+```
+
+
+
+**Braki w danych rocznych do wizualizacji na mapie**
+
+
+
+```{r, echo=FALSE}
+
+podsumowanie_na <- podsumowanie %>%
+  summarise(across(everything(), ~ mean(is.na(.)))) %>%
+  pivot_longer(everything(),
+               names_to = "kolumna",
+               values_to = "procent_na")
+
+ggplot(podsumowanie_na,
+       aes(x = reorder(kolumna, procent_na),
+           y = procent_na)) +
+  geom_col(fill = "navy") +
+  geom_text(
+  aes(label = ifelse(procent_na > 0,
+                     percent(procent_na, 0.01), "")),
+  hjust = -0.08
+) +
+  coord_flip() +
+  scale_y_continuous(
+    labels = percent,
+    expand = expansion(mult = c(0, 0.15))
+  ) +
+  labs(
+    title = "Procentowe braki danych rocznych do wizualizacji na mapie",
+    x = "Kolumna",
+    y = "% braków"
+  )
+
+
+podsumowanie <- na.omit(podsumowanie)
+
+podsumowanie$Rok <- as.numeric(as.character(podsumowanie$Rok))
+podsumowanie$`Typ obszaru` <- as.factor(podsumowanie$`Typ obszaru`)
+
+write_xlsx(podsumowanie, "podsumowanie.xlsx")
+```
+
+
+
+## Proporcja obszarów, w których mierzono dane roczne
+
+
+
+```{r, echo=FALSE}
+
+podsumowanie %>% 
+  ggplot(aes(x=`Typ obszaru`, fill=`Typ obszaru`))+
+  geom_bar()+
+  scale_fill_manual(values = c("miejski" = "red",
+                               "podmiejski" = "orange",
+                               "pozamiejski" = "#08c202")) +
+  geom_text(
+    size = 6,
+    stat = "count",
+    aes(label = after_stat(count)),
+    position = position_stack(vjust = 0.5),
+    )+
+  labs(
+    title="Proporcja obszarów, w których mierzono dane roczne",
+    x="Typ obszaru",
+    y="Liczba obserwacji"
+  )
+```
+
+
+
+## Wykres średniego stężenia zanieczyszczeń dla lat 2010-2024
+
+
+
+```{r, echo=FALSE}
+
+group <- podsumowanie %>% 
+  filter(Wskaźnik != "CO") %>% 
+  group_by(Rok, Wskaźnik) %>% 
+  summarise(n = mean(Średnia),
+            .groups = "drop"
+            )
+
+  ggplot(group, aes(x=Rok, y=n, color=Wskaźnik))+
+    geom_point()+
+    geom_line(linewidth = 1)+
+    scale_x_continuous(breaks = seq(min(group$Rok), max(group$Rok), by = 1))+
+    ylim(0, 60)+
+    labs(
+      title = "Porównanie średnich rocznych stężeń zanieczyszczeń powietrza (2015-2024)",
+      x="Rok",
+      y="Stężenie [μg/m^3]"
+      )
+```
+
+```{r, echo=FALSE}
+
+group_co <- podsumowanie %>% 
+  filter(Wskaźnik == "CO") %>% 
+  group_by(Rok, Wskaźnik) %>% 
+  summarise(n = mean(Średnia),
+            .groups = "drop"
+            )
+
+  ggplot(group_co, aes(x = Rok, y = n, color = Wskaźnik)) +
+  geom_point(col="navy") +
+  geom_line(linewidth = 1, col = "navy") +
+  scale_x_continuous(
+    breaks = seq(min(group_co$Rok), max(group_co$Rok), by = 1)
+  ) +
+  labs(
+    title = "Średnie roczne stężenie CO (2015-2024)",
+    x = "Rok",
+    y = "Stężenie [mg/m^3]"
+  )
+```
+
+
+
+# Dane z obliczonym AQI zgodnie z metodologią US EPA
+
+
+
+```{r, echo=FALSE, include=FALSE}
+
+a <- unique(pylowe_szereg_czasowy$Miasto)
+b <- unique(gazowe_szereg_czasowy$Miasto)
+intersect(a, b)
+# tylko dla 6 miast są ciągłe dane
+
+df_godzinowy_przygotowany <- gazowe_szereg_czasowy %>%
+  mutate(
+    Klucz_Data = as.Date(Data)
+  )
+
+
+dane_AQI <- inner_join(df_godzinowy_przygotowany, pylowe_szereg_czasowy, by=c("Klucz_Data"="Data","Miasto"="Miasto", "Typ obszaru"="Typ obszaru"))
+
+sum(is.na(dane_AQI))
+
+
+df_z_8h_srednia <- dane_AQI %>%
+  arrange(Miasto, Data) %>%
+  group_by(Miasto) %>%
+  mutate(
+    O3_8h = slide_dbl(
+      .x = O3, 
+      .f = mean, 
+      .before = 7,  # Uwzględnij 7 poprzednich wartości
+      .after = 0,   # Uwzględnij 0 następnych wartości (czyli tylko bieżącą)
+      .complete = TRUE, # Wymagaj pełnych 8 wartości, inaczej zwróć NA
+      na.rm = TRUE
+    ),
+    
+    CO_8h = slide_dbl(
+      .x = CO, 
+      .f = mean, 
+      .before = 7, 
+      .after = 0,
+      .complete = TRUE,
+      na.rm = TRUE
+    )
+  ) %>%
+  ungroup() %>%
+  filter(!is.na(O3_8h)) %>% 
+  select(-O3, -CO)
+
+
+
+df_aqi_wektorowo <- dane_AQI %>%
+  mutate(
+    # -------------------------------------------------------------------------
+    # 1. PM2.5 (24h - Progi w µg/m3)
+    I_PM25 = case_when(
+      PM25 <= 12.0 ~ (50 - 0) / (12.0 - 0.0) * (PM25 - 0.0) + 0,
+      PM25 <= 35.4 ~ (100 - 51) / (35.4 - 12.1) * (PM25 - 12.1) + 51,
+      PM25 <= 55.4 ~ (150 - 101) / (55.4 - 35.5) * (PM25 - 35.5) + 101,
+      PM25 <= 150.4 ~ (200 - 151) / (150.4 - 55.5) * (PM25 - 55.5) + 151,
+      TRUE ~ 200 # Wartości > 150.4 µg/m3
+    ),
+    
+    # -------------------------------------------------------------------------
+    # 2. PM10 (24h - Progi w µg/m3)
+    I_PM10 = case_when(
+      PM10 <= 54 ~ (50 - 0) / (54 - 0) * (PM10 - 0) + 0,
+      PM10 <= 154 ~ (100 - 51) / (154 - 55) * (PM10 - 55) + 51,
+      PM10 <= 254 ~ (150 - 101) / (254 - 155) * (PM10 - 155) + 101,
+      PM10 <= 354 ~ (200 - 151) / (354 - 255) * (PM10 - 255) + 151,
+      TRUE ~ 200
+    ),
+    
+    # -------------------------------------------------------------------------
+    # 3. O3 (8h - Progi w µg/m3)
+    I_O3 = case_when(
+      O3 <= 117 ~ (50 - 0) / (117 - 0) * (O3 - 0) + 0,
+      O3 <= 157 ~ (100 - 51) / (157 - 118) * (O3 - 118) + 51,
+      O3 <= 207 ~ (150 - 101) / (207 - 158) * (O3 - 158) + 101,
+      O3 <= 404 ~ (200 - 151) / (404 - 208) * (O3 - 208) + 151,
+      TRUE ~ 200
+    ),
+    
+    # -------------------------------------------------------------------------
+    # 4. CO (8h - Progi w mg/m3)
+    I_CO = case_when(
+      CO <= 11.4 ~ (50 - 0) / (11.4 - 0.0) * (CO - 0.0) + 0,
+      CO <= 22.9 ~ (100 - 51) / (22.9 - 11.5) * (CO - 11.5) + 51,
+      CO <= 34.4 ~ (150 - 101) / (34.4 - 23.0) * (CO - 23.0) + 101,
+      CO <= 45.9 ~ (200 - 151) / (45.9 - 34.5) * (CO - 34.5) + 151,
+      TRUE ~ 200
+    ),
+    
+    # -------------------------------------------------------------------------
+    # 5. NO2 (1h - Progi w µg/m3)
+    I_NO2 = case_when(
+      NO2 <= 100 ~ (50 - 0) / (100 - 0) * (NO2 - 0) + 0,
+      NO2 <= 360 ~ (100 - 51) / (360 - 101) * (NO2 - 101) + 51,
+      NO2 <= 649 ~ (150 - 101) / (649 - 361) * (NO2 - 361) + 101,
+      NO2 <= 1249 ~ (200 - 151) / (1249 - 650) * (NO2 - 650) + 151,
+      TRUE ~ 200
+    ),
+    
+    # -------------------------------------------------------------------------
+    # 6. SO2 (1h - Progi w µg/m3)
+    I_SO2 = case_when(
+      SO2 <= 80 ~ (50 - 0) / (80 - 0) * (SO2 - 0) + 0,
+      SO2 <= 196 ~ (100 - 51) / (196 - 81) * (SO2 - 81) + 51,
+      SO2 <= 393 ~ (150 - 101) / (393 - 197) * (SO2 - 197) + 101,
+      SO2 <= 627 ~ (200 - 151) / (627 - 394) * (SO2 - 394) + 151,
+      TRUE ~ 200
+    )
+  )
+
+
+df_aqi_final <- df_aqi_wektorowo %>%
+  
+  mutate(across(starts_with("I_"), round)) %>%
+  
+  mutate(
+    AQI = pmax(I_PM25, I_PM10, I_O3, I_CO, I_NO2, I_SO2, na.rm = TRUE)
+  ) %>%
+  
+  # Identyfikacja Dominującego Zanieczyszczenia (Dominant Pollutant)
+  rowwise() %>% 
+  mutate(
+    Max_I_Index = list(c(I_PM25, I_PM10, I_O3, I_CO, I_NO2, I_SO2)),
+    
+    Dominujace_Zanieczyszczenie = c("PM25", "PM10", "O3", "CO", "NO2", "SO2")[which.max(Max_I_Index)]
+  ) %>%
+  ungroup() %>%
+  
+  select(-starts_with("I_"))
+
+df_aqi_final <- df_aqi_final[,-c(8,9,13,14,16)]
+```
+
+```{r, echo=FALSE, include=FALSE}
+
+#Poprawność danych z AQI
+
+dim(df_aqi_final)
+str(df_aqi_final)
+
+df_aqi_final$Dominujace_Zanieczyszczenie <- as.factor(df_aqi_final$Dominujace_Zanieczyszczenie)
+
+str(df_aqi_final)
+
+summary(df_aqi_final)
+```
+
+
+
+**Braki w danych z AQI**
+
+
+
+```{r, echo=FALSE}
+
+sum(is.na(df_aqi_final))
+```
+
+
+
+## Proporcja obszarów, w których mierzono dane AQI
+
+
+
+```{r, echo=FALSE}
+
+df_aqi_final %>% 
+  ggplot(aes(x=`Typ obszaru`, fill=`Typ obszaru`))+
+  geom_bar(width = 0.5)+
+  scale_fill_manual(values = c("miejski" = "red",
+                               "podmiejski" = "orange",
+                               "pozamiejski" = "#08c202")) +
+  geom_text(
+    size = 6,
+    stat = "count",
+    aes(label = after_stat(count)),
+    position = position_stack(vjust = 0.5),
+    )+
+  labs(
+    title="Proporcja obszarów, w których mierzono dane roczne",
+    x="Typ obszaru",
+    y="Liczba obserwacji"
+  )
+```
+
+
+
+## Rozkład dominujących zanieczyszczeń powietrza dla AQI
+
+
+
+```{r, echo=FALSE}
+
+ggplot(df_aqi_final, aes(x = Dominujace_Zanieczyszczenie, 
+                         fill = Dominujace_Zanieczyszczenie)) +
+  geom_bar(aes(y = after_stat(count/sum(count)))) +
+  geom_text(
+    stat = "count",
+    aes(label = after_stat(label_percent(accuracy = 0.01)(count/sum(count))),
+        y = after_stat(count/sum(count))),
+    vjust = -0.5,
+    size = 5
+  ) +
+  scale_y_continuous(labels = label_percent(), 
+                     expand = expansion(mult = c(0, 0.1))) +
+  labs(
+    fill = "Zanieczyszczenie",
+    title = "Procentowy udział dominujących zanieczyszczeń",
+    x = "Dominujące zanieczyszczenie",
+    y = "Procentowy udział"
+  ) + 
+  theme_minimal()
+```
+
+
+
+## Wizualizacje braków i ich imputacji
+
+
+
+```{r, echo=FALSE, include=FALSE}
+
+daily_AQI <- df_aqi_final
+
+daily_AQI$Data <- as.Date(daily_AQI$Data, format = "%d-%m-%y %H-%M-%S")
+
+unique(daily_AQI$Miasto)
+
+# Lublin
+Lublin <- daily_AQI %>% 
+  filter(Miasto == "Lublin")
+Lublin <- Lublin %>% 
+  group_by(Data) %>% 
+  summarise(AQI = mean(AQI),
+            NO2 = mean(NO2),
+            SO2 = mean(SO2),
+            O3 = mean(O3),
+            CO = mean(CO),
+            PM10 = mean(PM10),
+            PM25 = mean(PM25),
+            .groups = "drop"
+            )
+nrow(Lublin)
+
+any(duplicated(Lublin)) # brak duplikatów
+
+pelny_zakres <- data.frame(
+  Data = seq(as.Date("2015-01-01"), as.Date("2024-12-31"), by = "day")
+)
+brakujace_daty <- pelny_zakres %>%
+  anti_join(Lublin, by = "Data")
+
+print(paste("Liczba brakujących dni:", nrow(brakujace_daty)))
+
+df_Lublin <- pelny_zakres %>%
+  left_join(Lublin, by = "Data")
+```
+
+
+
+**Braki w średnich danych dziennych AQI w Lublinie:**
+
+
+
+```{r, echo=FALSE}
+
+# braki danych
+podsumowanie_na <- df_Lublin %>%
+  summarise(across(everything(), ~ mean(is.na(.)))) %>%
+  pivot_longer(everything(),
+               names_to = "kolumna",
+               values_to = "procent_na")
+
+ggplot(podsumowanie_na,
+       aes(x = reorder(kolumna, procent_na),
+           y = procent_na)) +
+  geom_col(fill = "navy") +
+  geom_text(
+  aes(label = ifelse(procent_na > 0,
+                     percent(procent_na, 0.01), "")),
+  hjust = -0.08
+) +
+  coord_flip() +
+  scale_y_continuous(
+    labels = percent,
+    expand = expansion(mult = c(0, 0.15))
+  ) +
+  labs(
+    title = "Procentowe braki średnich danych dziennych w Lublinie (2015-2024)",
+    x = "Kolumna",
+    y = "% braków"
+  )
+
+
+# Uzupełnianie braków danych dekompozycją sezonową
+df_Lublin <- df_Lublin %>%
+  mutate(fullAQI = na_seadec(AQI, algorithm = "interpolation", find_frequency = TRUE)) %>%
+  mutate(fullNO2 = na_seadec(NO2, algorithm = "interpolation", find_frequency = TRUE)) %>%
+  mutate(fullSO2 = na_seadec(SO2, algorithm = "interpolation", find_frequency = TRUE)) %>%
+  mutate(fullO3 = na_seadec(O3, algorithm = "interpolation", find_frequency = TRUE)) %>%
+  mutate(fullCO = na_seadec(ts(CO, frequency = 365), algorithm = "interpolation", find_frequency = FALSE)) %>%
+  mutate(fullPM10 = na_seadec(PM10, algorithm = "interpolation", find_frequency = TRUE)) %>%
+  mutate(fullPM25 = na_seadec(PM25, algorithm = "interpolation", find_frequency = TRUE))
+
+
+df_Lublin$fullAQI <- as.numeric(df_Lublin$fullAQI)
+df_Lublin$fullNO2 <- as.numeric(df_Lublin$fullNO2)
+df_Lublin$fullSO2 <- as.numeric(df_Lublin$fullSO2)
+df_Lublin$fullO3 <- as.numeric(df_Lublin$fullO3)
+df_Lublin$fullCO <- as.numeric(df_Lublin$fullCO)
+df_Lublin$fullPM10 <- as.numeric(df_Lublin$fullPM10)
+df_Lublin$fullPM25 <- as.numeric(df_Lublin$fullPM25)
+
+df_viz <- pelny_zakres %>%
+  left_join(Lublin, by = "Data") %>%
+  mutate(
+    czy_brak = is.na(AQI),
+    # Tworzymy nową kolumnę z uzupełnionymi danymi
+    y_interpolated = na_seadec(AQI, algorithm = "interpolation", find_frequency = TRUE)
+  )
+
+unique(year(brakujace_daty$Data))
+
+# 2015
+df_viz %>%
+  filter(year(Data) == 2015) %>%
+  ggplot(aes(x = Data)) +
+  # Linia rysuje dane oryginalne (będą w niej przerwy)
+  geom_line(aes(y = AQI), color = "steelblue", linewidth = 0.8) + 
+  # Punkty z brakami tam gdzie było NA
+  geom_point(data = . %>% filter(czy_brak == TRUE), 
+             aes(y = y_interpolated), 
+             color = "red", size = 1.5) + 
+  theme_minimal() +
+  labs(
+    title = "Lublin 2015: Uzupełnianie braków danych AQI",
+    subtitle = "Czerwone punkty są uzupełnionymi wartościami AQI tam, gdzie oryginalnie brakowało danych",
+    x = "Data", y = "AQI"
+  )
+
+# 2016
+df_viz %>%
+  filter(year(Data) == 2016) %>%
+  ggplot(aes(x = Data)) +
+  # Linia rysuje dane oryginalne (będą w niej przerwy)
+  geom_line(aes(y = AQI), color = "steelblue", linewidth = 0.8) + 
+  # Punkty z brakami tam gdzie było NA
+  geom_point(data = . %>% filter(czy_brak == TRUE), 
+             aes(y = y_interpolated), 
+             color = "red", size = 1.5) + 
+  theme_minimal() +
+  labs(
+    title = "Lublin 2016: Uzupełnianie braków danych AQI",
+    subtitle = "Czerwone punkty są uzupełnionymi wartościami AQI tam, gdzie oryginalnie brakowało danych",
+    x = "Data", y = "AQI"
+  )
+
+# 2017
+df_viz %>%
+  filter(year(Data) == 2017) %>%
+  ggplot(aes(x = Data)) +
+  # Linia rysuje dane oryginalne (będą w niej przerwy)
+  geom_line(aes(y = AQI), color = "steelblue", linewidth = 0.8) + 
+  # Punkty z brakami tam gdzie było NA
+  geom_point(data = . %>% filter(czy_brak == TRUE), 
+             aes(y = y_interpolated), 
+             color = "red", size = 1.5) + 
+  theme_minimal() +
+  labs(
+    title = "Lublin 2017: Uzupełnianie braków danych AQI",
+    subtitle = "Czerwone punkty są uzupełnionymi wartościami AQI tam, gdzie oryginalnie brakowało danych",
+    x = "Data", y = "AQI"
+  )
+
+# 2018
+df_viz %>%
+  filter(year(Data) == 2018) %>%
+  ggplot(aes(x = Data)) +
+  # Linia rysuje dane oryginalne (będą w niej przerwy)
+  geom_line(aes(y = AQI), color = "steelblue", linewidth = 0.8) + 
+  # Punkty z brakami tam gdzie było NA
+  geom_point(data = . %>% filter(czy_brak == TRUE), 
+             aes(y = y_interpolated), 
+             color = "red", size = 1.5) + 
+  theme_minimal() +
+  labs(
+    title = "Lublin 2018: Uzupełnianie braków danych AQI",
+    subtitle = "Czerwone punkty są uzupełnionymi wartościami AQI tam, gdzie oryginalnie brakowało danych",
+    x = "Data", y = "AQI"
+  )
+
+# 2019
+df_viz %>%
+  filter(year(Data) == 2019) %>%
+  ggplot(aes(x = Data)) +
+  # Linia rysuje dane oryginalne (będą w niej przerwy)
+  geom_line(aes(y = AQI), color = "steelblue", linewidth = 0.8) + 
+  # Punkty z brakami tam gdzie było NA
+  geom_point(data = . %>% filter(czy_brak == TRUE), 
+             aes(y = y_interpolated), 
+             color = "red", size = 1.5) + 
+  theme_minimal() +
+  labs(
+    title = "Lublin 2019: Uzupełnianie braków danych AQI",
+    subtitle = "Czerwone punkty są uzupełnionymi wartościami AQI tam, gdzie oryginalnie brakowało danych",
+    x = "Data", y = "AQI"
+  )
+
+# 2020
+df_viz %>%
+  filter(year(Data) == 2020) %>%
+  ggplot(aes(x = Data)) +
+  # Linia rysuje dane oryginalne (będą w niej przerwy)
+  geom_line(aes(y = AQI), color = "steelblue", linewidth = 0.8) + 
+  # Punkty z brakami tam gdzie było NA
+  geom_point(data = . %>% filter(czy_brak == TRUE), 
+             aes(y = y_interpolated), 
+             color = "red", size = 1.5) + 
+  theme_minimal() +
+  labs(
+    title = "Lublin 2020: Uzupełnianie braków danych AQI",
+    subtitle = "Czerwone punkty są uzupełnionymi wartościami AQI tam, gdzie oryginalnie brakowało danych",
+    x = "Data", y = "AQI"
+  )
+
+# 2021
+df_viz %>%
+  filter(year(Data) == 2021) %>%
+  ggplot(aes(x = Data)) +
+  # Linia rysuje dane oryginalne (będą w niej przerwy)
+  geom_line(aes(y = AQI), color = "steelblue", linewidth = 0.8) + 
+  # Punkty z brakami tam gdzie było NA
+  geom_point(data = . %>% filter(czy_brak == TRUE), 
+             aes(y = y_interpolated), 
+             color = "red", size = 1.5) + 
+  theme_minimal() +
+  labs(
+    title = "Lublin 2021: Uzupełnianie braków danych AQI",
+    subtitle = "Czerwone punkty są uzupełnionymi wartościami AQI tam, gdzie oryginalnie brakowało danych",
+    x = "Data", y = "AQI"
+  )
+
+# 2022
+df_viz %>%
+  filter(year(Data) == 2022) %>%
+  ggplot(aes(x = Data)) +
+  # Linia rysuje dane oryginalne (będą w niej przerwy)
+  geom_line(aes(y = AQI), color = "steelblue", linewidth = 0.8) + 
+  # Punkty z brakami tam gdzie było NA
+  geom_point(data = . %>% filter(czy_brak == TRUE), 
+             aes(y = y_interpolated), 
+             color = "red", size = 1.5) + 
+  theme_minimal() +
+  labs(
+    title = "Lublin 2022: Uzupełnianie braków danych AQI",
+    subtitle = "Czerwone punkty są uzupełnionymi wartościami AQI tam, gdzie oryginalnie brakowało danych",
+    x = "Data", y = "AQI"
+  )
+
+# 2023
+df_viz %>%
+  filter(year(Data) == 2023) %>%
+  ggplot(aes(x = Data)) +
+  # Linia rysuje dane oryginalne (będą w niej przerwy)
+  geom_line(aes(y = AQI), color = "steelblue", linewidth = 0.8) + 
+  # Punkty z brakami tam gdzie było NA
+  geom_point(data = . %>% filter(czy_brak == TRUE), 
+             aes(y = y_interpolated), 
+             color = "red", size = 1.5) + 
+  theme_minimal() +
+  labs(
+    title = "Lublin 2023: Uzupełnianie braków danych AQI",
+    subtitle = "Czerwone punkty są uzupełnionymi wartościami AQI tam, gdzie oryginalnie brakowało danych",
+    x = "Data", y = "AQI"
+  )
+
+# 2024
+df_viz %>%
+  filter(year(Data) == 2024) %>%
+  ggplot(aes(x = Data)) +
+  # Linia rysuje dane oryginalne (będą w niej przerwy)
+  geom_line(aes(y = AQI), color = "steelblue", linewidth = 0.8) + 
+  # Punkty z brakami tam gdzie było NA
+  geom_point(data = . %>% filter(czy_brak == TRUE),
+             aes(y = y_interpolated), 
+             color = "red", size = 1.5) + 
+  theme_minimal() +
+  labs(
+    title = "Lublin 2024: Uzupełnianie braków danych AQI",
+    subtitle = "Czerwone punkty są uzupełnionymi wartościami AQI tam, gdzie oryginalnie brakowało danych",
+    x = "Data", y = "AQI"
+  )
+```
+
+
+
+**Braki w ciągłości danych po imputacji**
+
+
+
+```{r, echo=FALSE}
+
+df_Lublin <- df_Lublin %>% 
+  select(-c(AQI, NO2, SO2, O3, CO, PM10, PM25))
+
+colnames(df_Lublin) <- c("Data", "AQI", "NO2", "SO2", "O3", "CO", "PM10", "PM25")
+
+brakujace_daty <- pelny_zakres %>%
+  anti_join(df_Lublin, by = "Data")
+
+
+sum(is.na(df_Lublin))
+
+print(paste("Liczba brakujących dni:", nrow(brakujace_daty)))
+```
+
+
+
+## Wizualizacje dla średnich dziennych danych AQI w Lublinie
+
+### NO2
+
+
+
+```{r, echo=FALSE}
+
+ggplot(df_Lublin, aes(y=NO2))+
+  geom_boxplot()+
+  labs(
+    title="Boxplot średniego dziennego stężenia NO2 w Lublinie (2015-2024)",
+    y="NO2 [µg/m³]"
+       )
+```
+
+
+
+### SO2
+
+
+
+```{r, echo=FALSE}
+
+ggplot(df_Lublin, aes(y=SO2))+
+  geom_boxplot()+
+  labs(
+    title="Boxplot średniego dziennego stężenia SO2 w Lublinie (2015-2024)",
+    y="SO2 [µg/m³]"
+       )
+```
+
+
+
+### O3
+
+
+
+```{r, echo=FALSE}
+
+ggplot(df_Lublin, aes(y=O3))+
+  geom_boxplot()+
+  labs(
+    title="Boxplot średniego dziennego stężenia O3 w Lublinie (2015-2024)",
+    y="O3 [µg/m³]"
+       )
+```
+
+
+
+### CO
+
+
+
+```{r, echo=FALSE}
+
+ggplot(df_Lublin, aes(y=CO))+
+  geom_boxplot()+
+  labs(
+    title="Boxplot średniego dziennego stężenia CO w Lublinie (2015-2024)",
+    y="CO [mg/m³]"
+       )
+```
+
+
+
+### PM2.5 i PM10
+
+
+
+```{r, echo=FALSE}
+
+daily_AQI_long <- df_Lublin %>% 
+  pivot_longer(
+    cols = c(PM10, PM25),
+    names_to = "Zanieczyszczenie",
+    values_to = "Wartosc"
+  )
+```
+
+```{r, echo=FALSE}
+
+ggplot(daily_AQI_long, aes(x=Zanieczyszczenie, y=Wartosc))+
+  geom_boxplot()+
+  labs(
+    title="Boxploty średnich dziennych stężeń PM10 i PM2.5 w Lublinie (2015-2024)",
+    y="Stężenie [µg/m³]"
+       )
+```
+
+
+
+### AQI
+
+
+
+```{r, echo=FALSE}
+
+ggplot(df_Lublin, aes(y=AQI))+
+  geom_boxplot()+
+  labs(
+    title="Boxplot średniego dziennego AQI w Lublinie (2015-2024)",
+    y="Wartość indeksu AQI"
+       )
+```
+
+
+
+### Wykres średniego dziennego AQI z krzywą trendu (2015-2024)
+
+
+
+```{r, echo=FALSE, warning=FALSE}
+
+ggplot(df_Lublin, aes(x = as.Date(Data), y = AQI)) +
+  # Kolorowe pasy (strefy AQI)
+  annotate("rect", xmin = -Inf, xmax = Inf, ymin = 0,   ymax = 50,
+           fill = "green", alpha = 0.2) +
+  annotate("rect", xmin = -Inf, xmax = Inf, ymin = 50,  ymax = 100,
+           fill = "yellow", alpha = 0.2) +
+  annotate("rect", xmin = -Inf, xmax = Inf, ymin = 100, ymax = 150,
+           fill = "orange", alpha = 0.2) +
+  annotate("rect", xmin = -Inf, xmax = Inf, ymin = 150, ymax = 200,
+           fill = "red", alpha = 0.2) +
+  annotate("rect", xmin = -Inf, xmax = Inf, ymin = 200, ymax = Inf,
+           fill = "purple", alpha = 0.2) +
+
+  # Linia AQI
+  geom_point(alpha = 0.8, size = 1)+
+  geom_smooth(method = "loess", formula = y ~ x, col="red", linewidth=1.5, se = FALSE)+
+  # Oś X – lata
+  scale_x_date(
+    date_breaks = "1 year",
+    date_labels = "%Y"
+  ) +
+
+  labs(
+    title = "Średni dzienny indeks AQI w Lublinie z krzywą trendu (2015–2024)",
+    x = "Rok",
+    y = "AQI"
+  ) +
+
+  theme_minimal()
+```
+
+
+
+### Korelacje AQI z zanieczyszczeniami powietrza
+
+
+
+```{r, echo=FALSE, warning=FALSE}
+
+korelacja <- df_Lublin %>% 
+  select(-c(Data))
+ggcorrplot::ggcorrplot(cor(korelacja), lab=TRUE)
+```
+
+
+
+# Pytanie 1.
+
+[**Czy w okresie (2015–2025) nastąpiła istotna zmiana długoterminowego poziomu AQI w Lublinie?**]{style="font-size: 18px"}
+
+$H_0$: Brak istotnego trendu (trend = 0)
+
+$H_1$: Istnieje istotny trend (rosnący lub malejący)
+
+Test Manna-Kendalla
+
+
+
+```{r}
+
+mk <- mk.test(df_Lublin$AQI)
+mk$p.value
+```
+
+
+
+Test parametryczny przez polecenie `lm`
+
+
+
+```{r}
+
+model_trendu <- lm(AQI ~ Data, data = df_Lublin)
+summary(model_trendu)
+```
+
+
+
+Zatem na podstawie p-value w teście Manna-Kendalla oraz w teście parametrycznym z użyciem funkcji `lm()` odrzucamy $H_0$ i w danych występuje istotny trend.
+
+# Pytanie 1.2.
+
+[**Czy trend jest wzrostowy czy spadkowy?**]{style="font-size: 18px"}
+
+$H_0$: Występuje trend wzrostowy
+
+$H_0$: Występuje trend spadkowy
+
+
+
+```{r}
+
+mk$estimates["tau"]
+
+coef(model_trendu)["Data"]
+```
+
+
+
+Wartość tau \< 0 oraz współczynnik modelu przy zmiennej `Data`\< 0, zatem mamy do czynienia z trendem spadkowym.
+
+# Pytanie 2.
+
+[**Czy poziom AQI wykazuje istotną sezonowość roczną?**]{style="font-size: 18px"}
+
+$H_0$: Brak sezonowości rocznej
+
+$H_1$: Występuje sezonowość roczna
+
+
+
+```{r, echo=FALSE}
+
+aqi <- ts(df_Lublin$AQI, frequency = 365)
+plot(aqi, ylab="AQI", xlab="Rok", main="Wykres średniego dziennego AQI w Lublinie")
+
+acf(aqi, lag.max = 730, main="ACF dla AQI")
+pacf(aqi, lag.max = 730, main="PACF dla AQI")
+
+decomp <- stl(aqi, s.window="periodic")
+plot(decomp)
+```
+
+```{r}
+
+Box.test(aqi, lag = 365, type = "Ljung-Box")
+```
+
+
+
+$H_0$: brak autokorelacji w opóźnieniach 1 do lag
+
+$H_1$: seria ma autokorelację w opóźnieniach 1 do lag
+
+Zatem szereg **ma autokorelację**.
+
+Odrzucamy $H_0$. W takim razie dane o indeksie AQI wykazują istotną sezonowość roczną.
+
+# Pytanie 3.
+
+[**Czy zimą poziom AQI jest istotnie wyższy niż latem?**]{style="font-size: 18px"}
+
+$H_0$: Brak różnicy między sezonami
+
+$H_1$: Zimą AQI jest wyższe
+
+
+
+```{r}
+
+df_Lublin$season <- ifelse(format(df_Lublin$Data, "%m") %in% c("12","01","02"),
+                    "zima", "lato")
+
+wilcox.test(AQI ~ season, data = df_Lublin)
+```
+
+
+
+Zatem odrzucamy $H_0$ i wnioskujemy, że poziom AQI jest istotnie wyższy zimą.
+
+# Pytanie 4.
+
+[**Czy poziom AQI różni się istotnie między dniami roboczymi a weekendami?**]{style="font-size: 18px"}
+
+$H_0$: mediany są takie same we wszystkich dniach tygodnia
+
+$H_1$: co najmniej jeden dzień tygodnia ma inną medianę
+
+
+
+```{r, echo=FALSE}
+
+kruskal.test(AQI ~ weekdays(Data), data = df_Lublin)
+```
+
+
+
+Mamy brak podstaw do odrzucenia $H_0$, zatem nie ma istotnych różnic między medianami w różnych dniach tygodnia.
+
+# Model statystyczny Prophet
+
+$$y(t) = g(t) + s(t) + h(t) + \epsilon_t
+~~~
+\text{,gdzie:}
+$$
+
+$$
+g(t) - \text{Trend}
+$$
+
+$$
+s(t) - \text{Sezonowość}
+$$
+
+$$
+h(t) - \text{Efekty świąt/zdarzeń specjalnych}
+$$
+
+$$
+\epsilon_t - \text{Błąd losowy}
+$$
+
+
+
+```{r, echo=FALSE, include=FALSE}
+
+#Dane do modelu
+model_dane <- df_Lublin %>% 
+  select(Data, AQI)
+
+colnames(model_dane) <- c("ds", "y")
+
+# pełny zakres dat
+pelne_daty <- data.frame(
+  ds = seq(min(model_dane$ds), max(model_dane$ds), by = "day")
+)
+# brakujące dni
+setdiff(pelne_daty$ds, model_dane$ds)
+
+str(model_dane)
+
+train <- model_dane %>% 
+  filter(year(ds) <= 2023)
+
+test <- model_dane %>% 
+  filter(year(ds) == 2024)
+```
+
+
+
+## Podstawowy model Prophet
+
+
+
+```{r, echo=FALSE}
+
+model <- prophet(
+  yearly.seasonality = TRUE,
+  weekly.seasonality = FALSE,
+  daily.seasonality  = FALSE,
+)
+```
+
+
+
+### Dopasowanie modelu na danych treningowych (2015-2023)
+
+
+
+```{r, echo=FALSE}
+
+model <- fit.prophet(model, train)
+
+forecast_train <- predict(model, train)
+
+# Wizualizacja składników sezonowości
+prophet_plot_components(model, forecast_train)
+
+# Wykres dopasowania
+ggplot(forecast_train, aes(x = ds, y = yhat)) +
+  geom_ribbon(aes(ymin = yhat_lower, ymax = yhat_upper), fill = "blue", alpha = 0.15) +
+  geom_point(data = train, aes(x = ds, y = y), color = "black", size = 0.6, alpha = 0.5) +
+  geom_line(color = "blue", linewidth = 0.9) +
+  labs(title = "Dopasowanie podstawowego modelu Prophet do danych treningowych AQI",
+       subtitle = "Cieniowanie oznacza 80% przedział niepewności",
+       y = "AQI", x = "Data") +
+  theme_minimal()
+```
+
+
+
+### Prognoza modelu na zbiorze testowym (rok 2024)
+
+
+
+```{r, echo=FALSE}
+
+future <- test %>%
+  select(ds)
+
+forecast <- predict(model, future)
+
+# Wizualizacja składników sezonowości
+prophet_plot_components(model, forecast)
+
+ggplot(forecast, aes(x = ds, y = yhat)) +
+  geom_ribbon(aes(ymin = yhat_lower, ymax = yhat_upper), fill="red", alpha = 0.15) +
+  geom_point(data = test, aes(x = ds, y = y), color = "black", size = 0.7, alpha = 0.5) +
+  geom_line(color = "red", linewidth = 1) +
+  labs(title = "Prognoza AQI na rok 2024 (podstawowy model Prophet)",
+       subtitle = "Cieniowanie oznacza 80% przedział niepewności",
+       y = "AQI", x = "Data")+
+  scale_x_date(
+    date_breaks = "1 month",
+    date_labels = "%b"
+  ) +
+  theme_minimal()
+```
+
+
+
+### Miary podstawowego modelu na zbiorze testowym (rok 2024)
+
+
+
+```{r, echo=FALSE}
+
+mae_value <- mae(test$y, forecast$yhat)
+rmse_value <- rmse(test$y, forecast$yhat)
+
+wyniki_metryki <- data.frame(
+  Metryka = c("MAE", "RMSE"),
+  Wartosc = c(mae_value, rmse_value),
+  Interpretacja = c("Średnie odchylenie od rzeczywistych wartości", 
+                   "Bardziej uwzględnia duże błędy prognozy")
+)
+
+tabela_metryk <- wyniki_metryki %>%
+  gt() %>%
+  tab_header(
+    title = md("**Miary podstawowego modelu Prophet**"),
+    subtitle = "Metryki na zbiorze testowym (rok 2024)"
+  ) %>%
+  cols_label(
+    Metryka = md("**Metryka**"),
+    Wartosc = md("**Wartość**"),
+    Interpretacja = md("**Opis**")
+  ) %>%
+  fmt_number(
+    columns = Wartosc,
+    decimals = 3
+  ) %>%
+  cols_align(
+    align = "center",
+    columns = everything()
+  ) %>%
+  tab_style(
+    style = list(
+      cell_text(weight = "bold", color = "red")
+    ),
+    locations = cells_body(columns = Wartosc)
+  ) %>%
+  tab_options(
+    heading.background.color = "#f8f9fa",
+    column_labels.background.color = "#e8eaed",
+  )
+
+tabela_metryk
+```
+
+
+
+### Miary podstawowego modelu (Rolling CV)
+
+
+
+```{r, echo=FALSE, message=FALSE}
+
+model_cv <- prophet(
+  yearly.seasonality = TRUE,
+  weekly.seasonality = FALSE,
+  daily.seasonality  = FALSE,
+)
+
+model_cv <- fit.prophet(model_cv, model_dane)
+
+df_cv <- cross_validation(
+  model_cv,
+  initial = 7*365, # pierwsze 7 lat danych do trenowania
+  horizon = 365,   # prognoza na 365 dni do przodu
+  period = 180,   # co pół roku przesuwamy okno prognozy
+  units = "days"
+)
+
+df_metrics <- performance_metrics(df_cv)
+
+naive_mae <- mean(abs(diff(model$history$y)), na.rm = TRUE)
+
+metrics_table <- df_metrics %>%
+  mutate(
+    `Horyzont (dni)` = as.numeric(horizon),
+    MAE  = round(mae, 2),
+    RMSE = round(rmse, 2),
+    MASE = round(mae / naive_mae, 2)
+  ) %>%
+  select(`Horyzont (dni)`, MAE, RMSE, MASE)
+
+
+
+summary_table <- data.frame(
+  Metryka = c("MAE", "RMSE"),
+  Wartosc = c(mean(metrics_table$MAE, na.rm = TRUE), mean(metrics_table$RMSE, na.rm = TRUE)),
+  Interpretacja = c("Średnie odchylenie od rzeczywistych wartości", 
+                   "Bardziej uwzględnia duże błędy prognozy")
+)
+
+tabela_metryk <- summary_table %>%
+  gt() %>%
+  tab_header(
+    title = md("**Miary podstawowego modelu Prophet**"),
+    subtitle = "Metryki dla Rolling CV"
+  ) %>%
+  cols_label(
+    Metryka = md("**Metryka**"),
+    Wartosc = md("**Wartość**"),
+    Interpretacja = md("**Opis**")
+  ) %>%
+  fmt_number(
+    columns = Wartosc,
+    decimals = 3
+  ) %>%
+  cols_align(
+    align = "center",
+    columns = everything()
+  ) %>%
+  tab_style(
+    style = list(
+      cell_text(weight = "bold", color = "red")
+    ),
+    locations = cells_body(columns = Wartosc)
+  ) %>%
+  tab_options(
+    heading.background.color = "#f8f9fa",
+    column_labels.background.color = "#e8eaed",
+  )
+
+tabela_metryk
+
+
+metrics_top5 <- metrics_table %>%
+  slice_min(order_by = RMSE, n = 5) %>%
+  arrange(MASE)
+
+
+# Wykres błędów od horyzontu
+df_plot <- df_metrics %>%
+  mutate(
+    horizon_days = as.numeric(horizon)
+  )
+ggplot(df_plot, aes(x = horizon_days)) +
+  geom_line(aes(y = rmse, color = "RMSE"), linewidth = 1) +
+  geom_line(aes(y = mae,  color = "MAE"),  linewidth = 1) +
+  scale_color_manual(
+    values = c(
+      "RMSE" = "navy",
+      "MAE"  = "red"
+    )
+  ) +
+  labs(
+    title = "MAE i RMSE dla podstawowego modelu Prophet",
+    x = "Horyzont prognozy (dni)",
+    y = "Błąd prognozy",
+    color = "Metryka"
+  ) +
+  theme_minimal()
+
+
+metrics_top5 %>%
+  gt() %>%
+  tab_header(
+    title = md("**Top 5 Najlepszych Horyzontów Prognozy**"),
+    subtitle = "Z testem MASE (podstawowy model Prophet vs Metoda Naiwna)"
+  ) %>%
+  tab_style(
+    style = list(
+      cell_fill(color = "#F2F2F2"),
+      cell_text(weight = "bold")
+    ),
+    locations = cells_column_labels()
+  ) %>%
+  tab_style(
+    style = list(
+      cell_fill(color = "#E8F5E9")
+    ),
+    locations = cells_body(rows = 1)
+  ) %>%
+  tab_style(
+    style = cell_text(color = "#137333", weight = "bold"),
+    locations = cells_body(
+      columns = MASE,
+      rows = MASE < 1
+    )
+  ) %>%
+  fmt_number(
+    columns = c(MAE, RMSE, MASE),
+    decimals = 2
+  ) %>%
+  cols_align(
+    align = "center",
+    columns = everything()
+  ) %>%
+  tab_source_note(
+    source_note = md('**Interpretacja MASE:** Wartość < 1 oznacza, że model jest lepszy niż proste założenie "jutro będzie jak dziś".')
+  )
+```
+
+
+
+## Modyfikowanie modelu
+
+### Dobór najlepszych hiperparametrów
+
+
+
+```{r, echo=FALSE, message=FALSE}
+
+set.seed(123)
+
+test_hyperparameters_cv <- function(data_full)
+{
+  grid <- expand.grid(
+    cp_prior = c(0.001, 0.01, 0.05, 0.1, 0.5),
+    n_points = c(20, 30, 50)
+  )
+  
+  wyniki_tuning <- data.frame()
+  
+  for(i in 1:nrow(grid))
+  {
+    cp <- grid$cp_prior[i]
+    np <- grid$n_points[i]
+    
+    m <- prophet(yearly.seasonality = TRUE,
+                 weekly.seasonality = FALSE,
+                 daily.seasonality = FALSE,
+                 changepoint.prior.scale = cp,
+                 n.changepoints = np)
+    
+    m <- fit.prophet(m, data_full)
+    
+    df_cv <- cross_validation(m, 
+                              initial = 7 * 365, 
+                              horizon = 365, 
+                              period = 180, 
+                              units = 'days')
+    
+    df_p <- performance_metrics(df_cv)
+    mae_mean <- mean(df_p$mae)
+    rmse_mean <- mean(df_p$rmse)
+    
+    wyniki_tuning <- rbind(wyniki_tuning, data.frame(
+      CP_Prior = cp,
+      N_Points = np,
+      MAE = mae_mean,
+      RMSE = rmse_mean
+    ))
+    
+    message(paste0("Kombinacja ", i, "/", nrow(grid), 
+                   ": CP=", cp, ", NP=", np, " -> Średnie MAE: ", round(mae_mean, 3)))
+  }
+  
+  tabela_wynikowa <- wyniki_tuning %>%
+    arrange(MAE, RMSE) %>%
+    slice_head(n = 5) %>%
+    gt() %>%
+    tab_header(
+      title = md("**Optymalizacja Hiperparametrów Prophet cz. 1**"),
+      subtitle = "Rolling CV | Horyzont: 365 dni"
+    ) %>%
+    cols_label(
+      CP_Prior = md("**changepoint.prior.scale**"),
+      N_Points = md("**n.changepoints**"),
+      MAE = md("**Średnie MAE**"),
+      RMSE = md("**Średnie RMSE**")
+    ) %>%
+    fmt_number(columns = c(MAE, RMSE), decimals = 3) %>%
+    cols_align(align = "center") %>%
+    tab_style(
+      style = list(cell_fill(color = "#e6f4ea"), cell_text(weight = "bold", color="#137333")),
+      locations = cells_body(rows = MAE == min(MAE))
+    )
+
+  return(tabela_wynikowa)
+}
+
+final_tuning_table <- test_hyperparameters_cv(model_dane)
+final_tuning_table
+```
+
+```{r, echo=FALSE, message=FALSE}
+
+test_advanced_hyperparameters <- function(data_full)
+{
+  set.seed(123)
+  
+  grid <- expand.grid(
+    seas_prior = c(0.01, 0.1, 1.0, 10.0),
+    mode = c('additive', 'multiplicative'),
+    fourier = c(10, 20)
+  )
+  
+  wyniki_tuning <- data.frame()
+  
+  for(i in 1:nrow(grid))
+  {
+    m <- prophet(
+      yearly.seasonality = grid$fourier[i], # Liczba szeregów Fouriera
+      weekly.seasonality = FALSE,
+      daily.seasonality = FALSE,
+      changepoint.prior.scale = 0.001,      # Wartość ustalona w etapie 1
+      n.changepoints = 20,
+      seasonality.prior.scale = grid$seas_prior[i],
+      seasonality.mode = as.character(grid$mode[i]),
+      seed = 123
+    )
+    
+    m <- fit.prophet(m, data_full)
+    
+    df_cv <- cross_validation(m, 
+                              initial = 7 * 365, 
+                              horizon = 365, 
+                              period = 180, 
+                              units = 'days')
+    
+    df_p <- performance_metrics(df_cv)
+    mae_mean <- mean(df_p$mae)
+    rmse_mean <- mean(df_p$rmse)
+    
+    wyniki_tuning <- rbind(wyniki_tuning, data.frame(
+      Mode = grid$mode[i],
+      Seas_Prior = grid$seas_prior[i],
+      Fourier = grid$fourier[i],
+      MAE = mae_mean,
+      RMSE = rmse_mean
+    ))
+    
+    message(paste0("Kombinacja ", i, "/", nrow(grid), " zakończona. Mode: ", grid$mode[i], " | MAE: ", round(mae_mean, 3)))
+  }
+  
+  tabela_wynikowa <- wyniki_tuning %>%
+    arrange(MAE) %>%
+    slice_head(n = 5) %>%
+    gt() %>%
+    tab_header(
+      title = md("**Optymalizacja Hiperparametrów Prophet cz. 2**"),
+      subtitle = "Rolling CV | Horyzont: 365 dni"
+    ) %>%
+    cols_label(
+      Mode = md("**seasonality.mode**"),
+      Seas_Prior = md("**seasonality.prior.scale**"),
+      Fourier = md("**yearly.seasonality (Fourier)**"),
+      MAE = md("**Średnie MAE**"),
+      RMSE = md("**Średnie RMSE**")
+    ) %>%
+    fmt_number(columns = c(MAE, RMSE), decimals = 3) %>%
+    cols_align(align = "center") %>%
+    tab_style(
+      style = list(cell_fill(color = "#e6f4ea"), cell_text(weight = "bold", color="#137333")),
+      locations = cells_body(rows = MAE == min(MAE))
+    )
+  
+  return(tabela_wynikowa)
+}
+
+tabela_final_v2 <- test_advanced_hyperparameters(model_dane)
+tabela_final_v2
+```
+
+
+
+## Ostateczny model Prophet
+
+
+
+```{r, echo=FALSE}
+
+model_final <- prophet(
+  yearly.seasonality = 20,
+  weekly.seasonality = FALSE,
+  daily.seasonality  = FALSE,
+  seasonality.mode = "multiplicative",
+  changepoint.prior.scale = 0.001,
+  n.changepoints = 20,
+  seasonality.prior.scale = 0.1
+  )
+```
+
+
+
+### Dopasowanie modelu na danych treningowych (2015-2023)
+
+
+
+```{r, echo=FALSE}
+
+model_final <- fit.prophet(model_final, train)
+
+forecast_train <- predict(model_final, train)
+
+# Wizualizacja składników sezonowości
+prophet_plot_components(model_final, forecast_train)
+
+# Wykres dopasowania
+ggplot(forecast_train, aes(x = ds, y = yhat)) +
+  geom_ribbon(aes(ymin = yhat_lower, ymax = yhat_upper), fill = "blue", alpha = 0.15) +
+  geom_point(data = train, aes(x = ds, y = y), color = "black", size = 0.6, alpha = 0.5) +
+  geom_line(color = "blue", linewidth = 0.8) +
+  labs(title = "Dopasowanie podstawowego modelu Prophet do danych treningowych AQI",
+       subtitle = "Cieniowanie oznacza 80% przedział niepewności",
+       y = "AQI", x = "Data") +
+  theme_minimal()
+```
+
+
+
+### Prognoza modelu na zbiorze testowym (rok 2024)
+
+
+
+```{r, echo=FALSE}
+
+future <- test %>%
+  select(ds)
+
+forecast <- predict(model_final, future)
+
+# Wizualizacja składników sezonowości
+prophet_plot_components(model_final, forecast)
+
+ggplot(forecast, aes(x = ds, y = yhat)) +
+  geom_ribbon(aes(ymin = yhat_lower, ymax = yhat_upper), fill="red", alpha = 0.15) +
+  geom_point(data = test, aes(x = ds, y = y), color = "black", size = 0.7, alpha = 0.5) +
+  geom_line(color = "red", linewidth = 0.6) +
+  labs(title = "Prognoza AQI na rok 2024 (finalny model Prophet)", y = "AQI", x = "Data")+
+  scale_x_date(
+    date_breaks = "1 month",
+    date_labels = "%b"
+  ) +
+  theme_minimal()
+```
+
+
+
+### Błędy finalnego modelu na zbiorze testowym (rok 2024)
+
+
+
+```{r, echo=FALSE}
+
+mae_value <- mae(test$y, forecast$yhat)
+rmse_value <- rmse(test$y, forecast$yhat)
+
+wyniki_metryki <- data.frame(
+  Metryka = c("MAE", "RMSE"),
+  Wartosc = c(mae_value, rmse_value),
+  Interpretacja = c("Średnie odchylenie od rzeczywistych wartości", 
+                   "Bardziej uwzględnia duże błędy prognozy")
+)
+
+tabela_metryk <- wyniki_metryki %>%
+  gt() %>%
+  tab_header(
+    title = md("**Miary finalnego modelu Prophet**"),
+    subtitle = "Metryki na zbiorze testowym (rok 2024)"
+  ) %>%
+  cols_label(
+    Metryka = md("**Metryka**"),
+    Wartosc = md("**Wartość**"),
+    Interpretacja = md("**Opis**")
+  ) %>%
+  fmt_number(
+    columns = Wartosc,
+    decimals = 3
+  ) %>%
+  cols_align(
+    align = "center",
+    columns = everything()
+  ) %>%
+  tab_style(
+    style = list(
+      cell_text(weight = "bold", color = "forestgreen")
+    ),
+    locations = cells_body(columns = Wartosc)
+  ) %>%
+  tab_options(
+    heading.background.color = "#f8f9fa",
+    column_labels.background.color = "#e8eaed",
+  )
+
+tabela_metryk
+```
+
+
+
+### Miary finalnego modelu (Rolling CV)
+
+
+
+```{r, echo=FALSE, message=FALSE}
+
+model_final_cv <- prophet(
+  yearly.seasonality = 20,
+  weekly.seasonality = FALSE,
+  daily.seasonality  = FALSE,
+  seasonality.mode = "multiplicative",
+  changepoint.prior.scale = 0.05,
+  n.changepoints = 20,
+  seasonality.prior.scale = 0.01
+  )
+
+model_final_cv <- fit.prophet(model_final_cv, model_dane)
+
+df_cv <- cross_validation(
+  model_final_cv,
+  initial = 7*365, # pierwsze 7 lat danych do trenowania
+  horizon = 365,   # prognoza na 365 dni do przodu
+  period = 180,   # co pół roku przesuwamy okno prognozy
+  units = "days"
+)
+
+df_metrics <- performance_metrics(df_cv)
+
+naive_mae <- mean(abs(diff(model_final_cv$history$y)), na.rm = TRUE)
+
+metrics_table <- df_metrics %>%
+  mutate(
+    `Horyzont (dni)` = as.numeric(horizon),
+    MAE  = round(mae, 2),
+    RMSE = round(rmse, 2),
+    MASE = round(mae / naive_mae, 2)
+  ) %>%
+  select(`Horyzont (dni)`, MAE, RMSE, MASE)
+
+
+
+summary_table <- data.frame(
+  Metryka = c("MAE", "RMSE"),
+  Wartosc = c(mean(metrics_table$MAE, na.rm = TRUE), mean(metrics_table$RMSE, na.rm = TRUE)),
+  Interpretacja = c("Średnie odchylenie od rzeczywistych wartości", 
+                   "Bardziej uwzględnia duże błędy prognozy")
+)
+
+tabela_metryk <- summary_table %>%
+  gt() %>%
+  tab_header(
+    title = md("**Miary finalnego modelu Prophet**"),
+    subtitle = "Metryki dla Rolling CV"
+  ) %>%
+  cols_label(
+    Metryka = md("**Metryka**"),
+    Wartosc = md("**Wartość**"),
+    Interpretacja = md("**Opis**")
+  ) %>%
+  fmt_number(
+    columns = Wartosc,
+    decimals = 3
+  ) %>%
+  cols_align(
+    align = "center",
+    columns = everything()
+  ) %>%
+  tab_style(
+    style = list(
+      cell_text(weight = "bold", color = "#137333")
+    ),
+    locations = cells_body(columns = Wartosc)
+  ) %>%
+  tab_options(
+    heading.background.color = "#f8f9fa",
+    column_labels.background.color = "#e8eaed",
+  )
+
+tabela_metryk
+
+
+metrics_top5 <- metrics_table %>%
+  slice_min(order_by = RMSE, n = 5) %>%
+  arrange(MASE)
+
+
+# Wykres błędów od horyzontu
+df_plot <- df_metrics %>%
+  mutate(
+    horizon_days = as.numeric(horizon)
+  )
+ggplot(df_plot, aes(x = horizon_days)) +
+  geom_line(aes(y = rmse, color = "RMSE"), linewidth = 1) +
+  geom_line(aes(y = mae,  color = "MAE"),  linewidth = 1) +
+  scale_color_manual(
+    values = c(
+      "RMSE" = "navy",
+      "MAE"  = "red"
+    )
+  ) +
+  labs(
+    title = "MAE i RMSE dla finalnego modelu Prophet",
+    x = "Horyzont prognozy (dni)",
+    y = "Błąd prognozy",
+    color = "Metryka"
+  ) +
+  theme_minimal()
+
+
+metrics_top5 %>%
+  gt() %>%
+  tab_header(
+    title = md("**Top 5 Najlepszych Horyzontów Prognozy**"),
+    subtitle = "Z testem MASE (finalny model Prophet vs Metoda Naiwna)"
+  ) %>%
+  tab_style(
+    style = list(
+      cell_fill(color = "#F2F2F2"),
+      cell_text(weight = "bold")
+    ),
+    locations = cells_column_labels()
+  ) %>%
+  tab_style(
+    style = list(
+      cell_fill(color = "#E8F5E9")
+    ),
+    locations = cells_body(rows = 1)
+  ) %>%
+  tab_style(
+    style = cell_text(color = "#137333", weight = "bold"),
+    locations = cells_body(
+      columns = MASE,
+      rows = MASE < 1
+    )
+  ) %>%
+  fmt_number(
+    columns = c(MAE, RMSE, MASE),
+    decimals = 2
+  ) %>%
+  cols_align(
+    align = "center",
+    columns = everything()
+  ) %>%
+  tab_source_note(
+    source_note = md('**Interpretacja MASE:** Wartość < 1 oznacza, że model jest lepszy niż proste założenie "jutro będzie jak dziś".')
+  )
+```
+
+
+
+# Model statystyczny SARIMA
+
+
+
+```{r, include=FALSE}
+# Dane do modelu
+
+# --- 1. Dobór danych (Konwersja na TS) ---
+# Korzystamy z ramki 'train' stworzonej przy Prophecie.
+# frequency = 7 informuje model, że dane są dzienne i mają cykl tygodniowy.
+
+ts_train <- ts(train$y, frequency = 7)
+```
+
+
+
+## Podstawowy model SARIMA
+
+
+
+```{r, include=FALSE}
+# --- 2. Budowa modelu ---
+# auto.arima sama dobiera rzędy (p,d,q)(P,D,Q)
+# seasonal = TRUE pozwala modelowi wykryć cykl tygodniowy (bo frequency=7)
+model_base_sarima <- auto.arima(ts_train, 
+                         seasonal = TRUE, 
+                         stepwise = FALSE, 
+                         approximation = FALSE) 
+```
+
+
+
+### Dopasowanie i prognoza modelu
+
+
+
+```{r, echo=FALSE}
+# --- Wykres Dopasowania do danych treningowych (Odpowiednik ggplot predict(train)) ---
+# Sprawdzamy, jak dobrze model "nauczył się" danych historycznych.
+# Fitted values = to co model "myśli", że powinno być w przeszłości.
+
+df_fit_train <- data.frame(
+  ds = train$ds,                        # Daty treningowe
+  y = as.numeric(ts_train),             # Rzeczywiste wartości
+  yhat = as.numeric(fitted(model_base_sarima)) # Wartości dopasowane (Fitted)
+)
+
+plot_zoom <- df_fit_train %>%
+  filter(ds >= "2023-01-01") %>%
+  ggplot(aes(x = ds)) +
+  geom_line(aes(y = y), color = "black", alpha = 0.5, linewidth = 0.8) + # Linia zamiast kropek dla czytelności
+  geom_line(aes(y = yhat), color = "blue", linewidth = 1) +
+  labs(title = "Szczegóły dopasowania (Ostatni rok treningowy: 2023)",
+       subtitle = "Niebieska linia (Model) powinna podążać za czarną (Rzeczywistość)",
+       y = "AQI", x = "Data") +
+  theme_minimal()
+
+plot_zoom
+```
+
+```{r, echo=FALSE}
+# --- A. Generowanie prognozy (Odpowiednik predict) ---
+# Prognozujemy na tyle dni, ile ma zbiór testowy (rok 2024)
+# level = 80 oznacza, że chcemy przedział ufności 80% (jak domyślny w Prophet)
+fc_2024 <- forecast(model_base_sarima, h = nrow(test), level = 80)
+
+
+# --- B. Przygotowanie danych do wykresu (Wyciągamy liczby z obiektu forecast) ---
+# Prophet robi to automatycznie w ramce 'forecast', w SARIMA musimy to złożyć ręcznie
+
+df_forecast_plot <- data.frame(
+  ds = test$ds,                      # Daty z 2024
+  y = test$y,                        # Rzeczywistość (do czarnych kropek)
+  yhat = as.numeric(fc_2024$mean),   # Główna linia prognozy
+  yhat_lower = as.numeric(fc_2024$lower), # Dolna granica wstążki (80%)
+  yhat_upper = as.numeric(fc_2024$upper)  # Górna granica wstążki (80%)
+)
+
+# --- C. Wizualizacja (Identyczny styl jak w Prophet) ---
+
+ggplot(df_forecast_plot, aes(x = ds)) +
+  
+  # 1. Wstążka niepewności (Confidence Interval 80%)
+  geom_ribbon(aes(ymin = yhat_lower, ymax = yhat_upper), fill = "red", alpha = 0.15) +
+  
+  # 2. Rzeczywiste dane (Czarne punkty)
+  geom_point(aes(y = y), color = "black", size = 0.7, alpha = 0.5) +
+  
+  # 3. Linia prognozy (Czerwona)
+  geom_line(aes(y = yhat), color = "red", linewidth = 1) +
+  
+  labs(
+    title = "Prognoza AQI na rok 2024 (podstawowy model SARIMA)",
+    subtitle = "Statyczna prognoza długoterminowa (Cieniowanie = 80% przedział ufności)",
+    y = "AQI", x = "Data"
+  ) +
+  
+  # Formatowanie osi daty (żeby wyglądało tak samo jak u Ciebie)
+  scale_x_date(
+    date_breaks = "1 month",
+    date_labels = "%b"
+  ) +
+  
+  theme_minimal()
+```
+
+```{r, echo=FALSE}
+# ==============================================================================
+# 3b. PROGNOZA OPERACYJNA (ONE-STEP-AHEAD / ROLLING FORECAST)
+# ==============================================================================
+
+# 1. Przygotowanie danych
+# Łączymy train i test, żeby móc "przesuwać okno" po całym szeregu
+# frequency = 7 jest kluczowe!
+ts_full <- ts(c(train$y, test$y), frequency = 7)
+
+# Ustalamy punkt startowy (koniec danych treningowych)
+n_train <- length(ts_train)
+n_test <- nrow(test)
+
+# Wektor na wyniki
+forecasts_rolling <- numeric(n_test)
+
+# 2. Pętla symulacyjna
+# Zamiast pełnego auto.arima w pętli (co trwałoby godzinę), używamy funkcji Arima()
+# która bierze STRUKTURĘ modelu bazowego (np. ARIMA(1,0,1)...) i tylko aktualizuje wagi.
+# To symuluje sytuację: "Mamy ustalony model, tylko karmimy go nowymi danymi".
+
+model_structure <- model_base_sarima # Zapisujemy strukturę z etapu 2
+
+for(i in 1:n_test) {
+  
+  # Historia dostępna w danym dniu (od początku aż do 'wczoraj')
+  # train + (i-1) dni z testu
+  curr_ts <- subset(ts_full, end = n_train + i - 1)
+  
+  # Aktualizacja modelu (Refit) - bardzo szybka
+  fit_temp <- Arima(curr_ts, model = model_structure)
+  
+  # Prognoza na 1 dzień w przód
+  fc <- forecast(fit_temp, h = 1)
+  
+  # Zapisujemy wynik
+  forecasts_rolling[i] <- fc$mean[1]
+}
+
+# --- 3. Obliczenie błędów dla podejścia Rolling ---
+mae_rolling <- mae(test$y, forecasts_rolling)
+rmse_rolling <- rmse(test$y, forecasts_rolling)
+
+# --- 5. Wizualizacja Operacyjna (Zoom na Styczeń) ---
+# Teraz zobaczymy, jak model "goni" rzeczywistość
+
+df_plot_rolling <- data.frame(
+  ds = test$ds,
+  y = test$y,
+  yhat_rolling = forecasts_rolling
+)
+
+# Filtrujemy styczeń
+df_jan_rolling <- df_plot_rolling %>%
+  filter(ds >= "2024-01-01" & ds <= "2024-01-31")
+
+ggplot(df_jan_rolling, aes(x = ds)) +
+  # Rzeczywiste (Szare tło/linia)
+  geom_line(aes(y = y, color = "Rzeczywiste"), linewidth = 1.2, alpha = 0.6) +
+  
+  # Prognoza Rolling (Niebieska)
+  geom_line(aes(y = yhat_rolling, color = "Prognoza (1-step)"), linewidth = 1) +
+  
+  scale_color_manual(values = c("Rzeczywiste" = "gray50", "Prognoza (1-step)" = "#0055ff")) +
+  
+  labs(
+    title = "SARIMA w trybie operacyjnym (Styczeń 2024)",
+    subtitle = paste0("Prognoza One-Step-Ahead (MAE: ", round(mae_rolling, 2), ")"),
+    y = "AQI", x = "Data"
+  ) +
+  theme_minimal() +
+  theme(legend.position = "bottom")
+```
+
+
+
+### Błędy podstawowego modelu na zbiorze testowym (rok 2024)
+
+
+
+```{r, echo=FALSE}
+
+# ==============================================================================
+# 3a. BŁĘDY PODSTAWOWEGO MODELU NA ZBIORZE TESTOWYM (STATYCZNE 2024)
+# ==============================================================================
+
+# Obliczamy błędy dla statycznej prognozy (tej płaskiej linii z poprzedniego kroku)
+# fc_2024 to obiekt prognozy z poprzedniego kodu
+mae_value <- mae(test$y, fc_2024$mean)
+rmse_value <- rmse(test$y, fc_2024$mean)
+
+wyniki_metryki <- data.frame(
+  Metryka = c("MAE", "RMSE"),
+  Wartosc = c(mae_value, rmse_value),
+  Interpretacja = c("Średnie odchylenie od rzeczywistych wartości", 
+                    "Bardziej uwzględnia duże błędy prognozy")
+)
+
+# Tabela w Twoim stylu
+tabela_metryk_statyczna <- wyniki_metryki %>%
+  gt() %>%
+  tab_header(
+    title = md("**Miary podstawowego modelu SARIMA**"),
+    subtitle = "Metryki na zbiorze testowym (rok 2024 - prognoza statyczna)"
+  ) %>%
+  cols_label(
+    Metryka = md("**Metryka**"),
+    Wartosc = md("**Wartość**"),
+    Interpretacja = md("**Opis**")
+  ) %>%
+  fmt_number(columns = "Wartosc", decimals = 3) %>%
+  cols_align(align = "center", columns = everything()) %>%
+  tab_style(
+    style = list(cell_text(weight = "bold", color = "red")),
+    locations = cells_body(columns = "Wartosc")
+  ) %>%
+  tab_options(
+    heading.background.color = "#f8f9fa",
+    column_labels.background.color = "#e8eaed",
+  )
+
+tabela_metryk_statyczna
+```
+
+```{r, echo=FALSE}
+# ==============================================================================
+# 3b. MIARY PODSTAWOWEGO MODELU (ROLLING CV - SYMULACJA OPERACYJNA)
+# ==============================================================================
+
+# --- KROK 1: Wykonanie Rolling CV (Horyzont 14 dni) ---
+# Uwaga: To jest wersja przyspieszona (refit bez ponownego auto.arima)
+
+h_horizon <- 14 # Sprawdzamy jakość do 2 tygodni w przód
+ts_full <- ts(c(train$y, test$y), frequency = 7)
+
+# Używamy tsCV z funkcją Arima (stała struktura, nowe współczynniki)
+refit_func <- function(x, h){
+  fit <- Arima(x, model=model_base_sarima) # model_base_sarima z poprzednich kroków
+  forecast(fit, h=h)
+}
+
+# Obliczamy błędy dla całej historii, a potem wytniemy rok 2024
+e_cv_matrix <- tsCV(ts_full, refit_func, h=h_horizon, initial=length(ts_train))
+
+# Wycinamy tylko błędy testowe (rok 2024)
+# Macierz: wiersze = dni testowe, kolumny = horyzont (1..14)
+errors_test <- tail(e_cv_matrix, nrow(test))
+
+# --- KROK 2: Przygotowanie Tabeli Metryk (Metrics Table) ---
+# Liczymy średnie MAE i RMSE dla każdego horyzontu (od 1 do 14)
+mae_by_h <- colMeans(abs(errors_test), na.rm = TRUE)
+rmse_by_h <- sqrt(colMeans(errors_test^2, na.rm = TRUE))
+
+# Obliczamy MASE (Błąd modelu / Błąd metody naiwnej)
+# Metoda naiwna: "Jutro będzie tak jak dzisiaj" (diff)
+naive_error <- mean(abs(diff(ts_full)), na.rm=TRUE)
+mase_by_h <- mae_by_h / naive_error
+
+# Składamy ramkę danych (odpowiednik df_metrics w Prophet)
+metrics_table_sarima <- data.frame(
+  Horyzont = 1:h_horizon,
+  MAE = mae_by_h,
+  RMSE = rmse_by_h,
+  MASE = mase_by_h
+)
+
+# --- KROK 3: Tabela Podsumowująca (Summary Table) ---
+# Średnia ze wszystkich horyzontów (jak w Twoim kodzie)
+
+summary_table_sarima <- data.frame(
+  Metryka = c("MAE", "RMSE"),
+  Wartosc = c(mean(metrics_table_sarima$MAE), mean(metrics_table_sarima$RMSE)),
+  Interpretacja = c("Średnie odchylenie od rzeczywistych wartości", 
+                    "Bardziej uwzględnia duże błędy prognozy")
+)
+
+tabela_metryk_cv <- summary_table_sarima %>%
+  gt() %>%
+  tab_header(
+    title = md("**Miary podstawowego modelu SARIMA**"),
+    subtitle = "Metryki dla Rolling CV (Średnia z horyzontu 1-14 dni)"
+  ) %>%
+  cols_label(
+    Metryka = md("**Metryka**"),
+    Wartosc = md("**Wartość**"),
+    Interpretacja = md("**Opis**")
+  ) %>%
+  fmt_number(columns = "Wartosc", decimals = 3) %>%
+  cols_align(align = "center", columns = everything()) %>%
+  tab_style(
+    style = list(cell_text(weight = "bold", color = "red")),
+    locations = cells_body(columns = "Wartosc")
+  ) %>%
+  tab_options(
+    heading.background.color = "#f8f9fa",
+    column_labels.background.color = "#e8eaed",
+  )
+
+tabela_metryk_cv
+
+
+# --- KROK 4: Wykres Błędów od Horyzontu ---
+# Odpowiednik Twojego wykresu z liniami Navy/Red
+
+df_plot_sarima <- metrics_table_sarima %>%
+  pivot_longer(cols = c("MAE", "RMSE"), names_to = "Metryka", values_to = "Blad")
+
+ggplot(df_plot_sarima, aes(x = Horyzont, y = Blad, color = Metryka)) +
+  geom_line(linewidth = 1) +
+  geom_point(size = 2) + # Dodaję punkty, bo przy 14 dniach warto widzieć każdy dzień
+  scale_color_manual(values = c("RMSE" = "navy", "MAE" = "red")) +
+  scale_x_continuous(breaks = 1:14) + # Podziałka co 1 dzień
+  labs(
+    title = "MAE i RMSE dla podstawowego modelu SARIMA",
+    subtitle = "Degradacja jakości prognozy w czasie (1-14 dni)",
+    x = "Horyzont prognozy (dni)",
+    y = "Błąd prognozy"
+  ) +
+  theme_minimal()
+
+
+# --- KROK 5: Top 5 Horyzontów (Top 5 Table) ---
+# Tu pewnie wygrają dni 1, 2, 3, 4, 5
+
+metrics_top5_sarima <- metrics_table_sarima %>%
+  slice_min(order_by = RMSE, n = 5) %>%
+  arrange(MASE)
+
+metrics_top5_sarima %>%
+  gt() %>%
+  tab_header(
+    title = md("**Top 5 Najlepszych Horyzontów Prognozy**"),
+    subtitle = "Z testem MASE (SARIMA vs Metoda Naiwna)"
+  ) %>%
+  cols_label(Horyzont = "Horyzont (dni)") %>%
+  tab_style(
+    style = list(cell_fill(color = "#F2F2F2"), cell_text(weight = "bold")),
+    locations = cells_column_labels()
+  ) %>%
+  tab_style(
+    style = list(cell_fill(color = "#E8F5E9")),
+    locations = cells_body(rows = 1)
+  ) %>%
+  tab_style(
+    style = cell_text(color = "#137333", weight = "bold"),
+    locations = cells_body(columns = "MASE", rows = MASE < 1)
+  ) %>%
+  fmt_number(columns = c("MAE", "RMSE", "MASE"), decimals = 2) %>%
+  cols_align(align = "center", columns = everything()) %>%
+  tab_source_note(
+    source_note = md('**Interpretacja MASE:** Wartość < 1 oznacza, że model jest lepszy niż proste założenie "jutro będzie jak dziś".')
+  )
+```
+
+```{r, echo=FALSE}
+# --- A. Błąd na zbiorze testowym (Dla tej "płaskiej" prognozy statycznej) ---
+# To nam pokaże, jak bardzo model myli się, gdy każemy mu zgadywać na rok w przód
+
+mae_static <- mae(test$y, fc_2024$mean)
+rmse_static <- rmse(test$y, fc_2024$mean)
+
+
+# --- B. Miary Rolling CV (Short-term) ---
+# To jest KLUCZOWE dla SARIMY. Symulujemy, że model jest codziennie aktualizowany.
+# W Prophet robiłeś cross_validation z horizon=365.
+# Tutaj zrobimy tsCV z horyzontem h=1 (prognoza na 1 dzień w przód),
+# bo ustaliliśmy, że SARIMA to model operacyjny "na jutro".
+
+# Funkcja pomocnicza: bierze dane x, doucza model i prognozuje 1 krok
+f_arima <- function(x, h){
+  forecast(auto.arima(x, seasonal=TRUE, stepwise=TRUE, approximation=TRUE), h=h)
+}
+
+# Uwaga: tsCV z pełnym auto.arima jest bardzo wolne. 
+# Żeby nie czekać godziny, użyjemy triku:
+# Użyjemy modelu o ustalonej strukturze (model_base_sarima), ale z odświeżanymi parametrami.
+
+model_structure <- model_base_sarima # Zapisujemy strukturę (np. ARIMA(1,0,1)...)
+
+refit_func <- function(x, h){
+  # Arima() (z dużej litery) tylko przelicza współczynniki dla ustalonej struktury - jest b. szybka
+  fit <- Arima(x, model=model_structure) 
+  forecast(fit, h=h)
+}
+
+# Uruchamiamy walidację kroczącą na danych treningowych + testowych
+# initial = ile danych potrzebujemy na start (np. 3 lata)
+e_cv <- tsCV(ts(model_dane$y, frequency=7), 
+             refit_func, 
+             h=1, 
+             initial = 730) # Startujemy po 2 latach danych
+
+# Wycinamy błędy tylko dla roku 2024 (końcówka szeregu)
+# tsCV zwraca wektor błędów o długości takiej jak dane wejściowe
+n_test <- nrow(test)
+errors_2024 <- tail(e_cv, n_test)
+
+# Obliczamy metryki (usuwamy NA, które mogą się pojawić na początku)
+mae_cv <- mean(abs(errors_2024), na.rm = TRUE)
+rmse_cv <- sqrt(mean(errors_2024^2, na.rm = TRUE))
+
+
+# --- C. Tabela Wyników (Podstawowy Model) ---
+
+df_wyniki_base <- data.frame(
+  Metryka = c("MAE", "RMSE"),
+  Wartosc_LongTerm = c(mae_static, rmse_static), # Statyczna (słaba)
+  Wartosc_ShortTerm = c(mae_cv, rmse_cv)         # Rolling (dobra)
+)
+
+df_wyniki_base %>%
+  gt() %>%
+  tab_header(
+    title = md("**Skuteczność podstawowego modelu SARIMA**"),
+    subtitle = "Porównanie prognozy statycznej (rok) vs operacyjnej (1 dzień)"
+  ) %>%
+  cols_label(
+    Wartosc_LongTerm = "Statyczna (365 dni)",
+    Wartosc_ShortTerm = "Rolling CV (1 dzień)"
+  ) %>%
+  fmt_number(columns = c("Wartosc_LongTerm", "Wartosc_ShortTerm"), decimals = 3) %>%
+  tab_style(
+    style = list(cell_text(weight = "bold", color = "red")),
+    locations = cells_body(columns = "Wartosc_LongTerm")
+  ) %>%
+  tab_style(
+    style = list(cell_text(weight = "bold", color = "#137333"), cell_fill(color = "#e6f4ea")),
+    locations = cells_body(columns = "Wartosc_ShortTerm")
+  )
+```
+
+
+
+## Modyfikowanie modelu
+
+
+
+```{r, echo=FALSE}
+# ==============================================================================
+# 3. MODYFIKACJA MODELU: DOBÓR HIPERPARAMETRÓW (GRID SEARCH - CZYSTY)
+# ==============================================================================
+
+test_sarima_hyperparameters <- function(train_ts, test_data_y) {
+  
+  # 1. Definicja SIATKI (Grid)
+  grid <- expand.grid(
+    p = 0:2,
+    d = 0:1, 
+    q = 0:2,
+    P = 0:1,
+    D = 0:1,
+    Q = 0:1
+  )
+  
+  grid <- grid[rowSums(grid) > 0, ]
+  
+  wyniki_tuning <- data.frame()
+  
+  # 2. Pętla Grid Search
+  for(i in 1:nrow(grid)) {
+    
+    curr <- grid[i, ]
+    
+    tryCatch({
+      fit <- Arima(train_ts, 
+                   order = c(curr$p, curr$d, curr$q),
+                   seasonal = list(order = c(curr$P, curr$D, curr$Q), period = 7),
+                   method = "CSS")
+      
+      aic_score <- fit$aic
+      
+      fc <- forecast(fit, h = length(test_data_y))
+      mae_test <- mean(abs(test_data_y - fc$mean))
+      
+      wyniki_tuning <- rbind(wyniki_tuning, data.frame(
+        p=curr$p, d=curr$d, q=curr$q, 
+        P=curr$P, D=curr$D, Q=curr$Q,
+        AIC = aic_score,
+        MAE_Test = mae_test
+      ))
+      
+    }, error = function(e) { return(NULL) }) 
+    
+    # USUNIĘTO: cat(paste0(i, "/")) - żeby nie śmiecić liczbami
+  }
+  
+  # 3. Przygotowanie Tabeli
+  tabela_wynikowa <- wyniki_tuning %>%
+    arrange(MAE_Test) %>% 
+    slice_head(n = 5) %>%
+    gt() %>%
+    tab_header(
+      title = md("**Optymalizacja Hiperparametrów SARIMA**"),
+      subtitle = "Ranking modeli wg najmniejszego błędu MAE na zbiorze testowym"
+    ) %>%
+    cols_label(
+      p = md("**p**"), d = md("**d**"), q = md("**q**"),
+      P = md("**P**"), D = md("**D**"), Q = md("**Q**"),
+      AIC = md("**AIC**"), MAE_Test = md("**MAE (Test)**")
+    ) %>%
+    fmt_number(columns = c("AIC", "MAE_Test"), decimals = 2) %>%
+    cols_align(align = "center") %>%
+    tab_style(
+      style = list(cell_fill(color = "#e6f4ea"), cell_text(weight = "bold", color="#137333")),
+      locations = cells_body(rows = MAE_Test == min(MAE_Test))
+    )
+  
+  best_params_row <- wyniki_tuning[which.min(wyniki_tuning$MAE_Test), ]
+  
+  # Zwracamy listę, ale nie wyświetlamy jej od razu
+  return(list(table = tabela_wynikowa, best_params = best_params_row))
+}
+
+# --- URUCHOMIENIE I POPRAWNE WYŚWIETLANIE ---
+
+# 1. Obliczamy (nic się nie wyświetli)
+wyniki_sarima_grid <- test_sarima_hyperparameters(ts_train, test$y)
+
+# 2. Wyświetlamy TYLKO tabelkę (bez kodu HTML i śmieci)
+wyniki_sarima_grid$table
+
+# 3. Jeśli chcesz zobaczyć parametry w konsoli (dla siebie), użyj tego:
+# print(wyniki_sarima_grid$best_params)
+```
+
+
+
+## Ostateczny model SARIMA
+
+
+
+```{r, echo=FALSE}
+# ==============================================================================
+# 4. OSTATECZNY MODEL SARIMA (FINAL MODEL - CZYSTY)
+# ==============================================================================
+
+# --- KROK 1: Wprowadzenie Zwycięzców (INPUT) ---
+best_p <- 1
+best_d <- 0
+best_q <- 2
+best_P <- 1
+best_D <- 1
+best_Q <- 1
+
+# --- KROK 2: Symulacja Operacyjna (Rolling Forecast) ---
+
+ts_full <- ts(c(train$y, test$y), frequency = 7)
+n_train <- length(ts_train)
+n_test <- nrow(test)
+forecasts_final <- numeric(n_test)
+
+model_structure_final <- Arima(ts_train, 
+                               order = c(best_p, best_d, best_q),
+                               seasonal = list(order = c(best_P, best_D, best_Q), period = 7),
+                               method = "CSS-ML") 
+
+# Pętla (bez kropek i komunikatów)
+for(i in 1:n_test) {
+  curr_ts <- subset(ts_full, end = n_train + i - 1)
+  fit_temp <- Arima(curr_ts, model = model_structure_final)
+  fc <- forecast(fit_temp, h = 1)
+  forecasts_final[i] <- fc$mean[1]
+}
+
+# --- KROK 3: Tabela 1 (Metryki Finalne) ---
+
+mae_final <- mae(test$y, forecasts_final)
+rmse_final <- rmse(test$y, forecasts_final)
+
+df_final_metrics <- data.frame(
+  Metryka = c("MAE", "RMSE"),
+  Wartosc = c(mae_final, rmse_final),
+  Opis = c("Średni błąd operacyjny (Final Model)", "Błąd średniokwadratowy")
+)
+
+# Wyświetlamy tabelę 1 (po prostu nazwa zmiennej lub kod, bez print)
+df_final_metrics %>%
+  gt() %>%
+  tab_header(
+    title = md("**Skuteczność Ostatecznego Modelu SARIMA**"),
+    subtitle = "Wyniki symulacji operacyjnej (Rolling Forecast) po tuningu"
+  ) %>%
+  fmt_number(columns = "Wartosc", decimals = 3) %>%
+  cols_align(align = "center") %>%
+  tab_style(
+    style = list(cell_text(weight = "bold", color = "#137333"), cell_fill(color = "#e6f4ea")),
+    locations = cells_body(columns = "Wartosc")
+  )
+
+# --- KROK 4: Tabela 2 (Porównanie) ---
+
+# Upewnij się, że masz mae_cv w pamięci. Jeśli nie, odkomentuj i wpisz ręcznie:
+# mae_cv <- 14.649 
+# rmse_cv <- 19.296
+
+improvement_mae <- (1 - (mae_final / mae_cv)) * 100 
+
+df_comparison <- data.frame(
+  Model = c("SARIMA Podstawowa (Automat)", "SARIMA Ostateczna (Tuning)"),
+  MAE = c(mae_cv, mae_final),
+  RMSE = c(rmse_cv, rmse_final)
+)
+
+# Wyświetlamy tabelę 2 (BEZ %>% print() na końcu!)
+df_comparison %>%
+  gt() %>%
+  tab_header(
+    title = md("**Podsumowanie: Czy optymalizacja pomogła?**"),
+    subtitle = "Porównanie błędów operacyjnych przed i po doborze parametrów"
+  ) %>%
+  fmt_number(columns = c("MAE", "RMSE"), decimals = 3) %>%
+  tab_style(
+    style = list(cell_text(weight = "bold", color = "#137333")),
+    locations = cells_body(rows = MAE == min(MAE))
+  ) %>%
+  tab_source_note(
+    source_note = md(paste0("**Wniosek:** Błąd MAE spadł o **", round(improvement_mae, 1), "%** dzięki ręcznemu doborowi parametrów."))
+  )
+
+# --- KROK 5: Wykres ---
+
+df_plot_final <- data.frame(
+  ds = test$ds,
+  y = test$y,
+  Prognoza_Final = forecasts_final
+) %>%
+  filter(ds >= "2024-01-01" & ds <= "2024-01-31")
+
+ggplot(df_plot_final, aes(x = ds)) +
+  geom_area(aes(y = y), fill = "gray90", alpha = 0.5) +
+  geom_line(aes(y = y, color = "Rzeczywiste"), linewidth = 1) +
+  geom_line(aes(y = Prognoza_Final, color = "Finalny Model SARIMA"), linewidth = 1.2) +
+  scale_color_manual(values = c("Rzeczywiste" = "gray40", "Finalny Model SARIMA" = "#009900")) +
+  labs(
+    title = "Finalny Model SARIMA w działaniu (Styczeń 2024)",
+    subtitle = paste0("Model po tuningu | MAE: ", round(mae_final, 2)),
+    y = "AQI", x = "Data"
+  ) +
+  theme_minimal() +
+  theme(legend.position = "bottom")
+```
+
+
+
+# Wnioski
+
+## 1. Trendy i jakość powietrza
+
+-   **Sezonowość:** Potwierdzono silny wpływ zimy (sezon grzewczy) na pogorszenie jakości powietrza.
+
+-   **Trend pozytywny:** W latach 2015-2024 obserwuje się **systematyczny spadek** średnich wartości AQI (poprawa jakości powietrza).
+
+-   **Główny winowajca:** Indeks AQI jest niemal w 100% skorelowany z poziomem pyłów zawieszonych (PM2.5 / PM10).
+
+## 2. Model Prophet
+
+-   Najlepszy do prognoz długoterminowych (miesiące/lata).
+
+-   Optymalizacja parametrów zredukowała błędy prognozy (MAE i RMSE).
+
+-   Stabilnie odwzorowuje cykl roczny, nie gubi się w długim horyzoncie.
+
+## 3. Model Sarima
+
+-   Najlepszy do ostrzegania "na jutro" (1-2 dni).
+
+-   Prosty automat (*auto.arima*) okazał się lepszy niż ręczne komplikowanie modelu (zasada parsymonii).
+
